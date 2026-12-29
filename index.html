@@ -231,6 +231,24 @@
     .nav-kakao  { background: #FEE500; color: #191919; }
     .nav-naver  { background: #03C75A; color: #ffffff; }
     .nav-google { background: #2563EB; color: #ffffff; }
+    .ds-section-label {
+      font-size: 11px; font-weight: 700; color: var(--muted);
+      margin: 10px 0 5px; letter-spacing: -0.1px;
+    }
+    .ds-info-btns {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+    }
+    .info-btn {
+      text-decoration: none; text-align: center;
+      padding: 8px 4px; border-radius: 9px; font-size: 11.5px; font-weight: 700;
+      border: 1px solid var(--border); background: #f8fafc; color: #1e293b;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      white-space: nowrap;
+    }
+    .info-blog { border-color: #bbf7d0; background: #f0fdf4; color: #15803d; }
+    .info-ig   { border-color: #fbcfe8; background: #fdf2f8; color: #be185d; }
+    .info-yt   { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .info-web  { border-color: #bfdbfe; background: #eff6ff; color: #1d4ed8; }
     .ds-close, .ds-fav {
       border: 1px solid var(--border); background: #f8fafc; color: var(--text);
       border-radius: 999px; width: 32px; height: 32px; font-size: 15px;
@@ -335,6 +353,13 @@
           <a id="ds-kakao"  class="nav-btn nav-kakao"  href="#" target="_blank" rel="noopener noreferrer">카카오맵</a>
           <a id="ds-naver"  class="nav-btn nav-naver"  href="#" target="_blank" rel="noopener noreferrer">네이버지도</a>
           <a id="ds-google" class="nav-btn nav-google" href="#" target="_blank" rel="noopener noreferrer">구글지도</a>
+        </div>
+        <div class="ds-section-label">후기 · 사진 · 소개 보기</div>
+        <div class="ds-info-btns">
+          <a id="ds-blog" class="info-btn info-blog" href="#" target="_blank" rel="noopener noreferrer">블로그</a>
+          <a id="ds-ig"   class="info-btn info-ig"   href="#" target="_blank" rel="noopener noreferrer">인스타</a>
+          <a id="ds-yt"   class="info-btn info-yt"   href="#" target="_blank" rel="noopener noreferrer">유튜브</a>
+          <a id="ds-web"  class="info-btn info-web"  href="#" target="_blank" rel="noopener noreferrer">웹 검색</a>
         </div>
       </section>
     </main>
@@ -691,6 +716,14 @@
       document.getElementById('ds-kakao').href = `https://map.kakao.com/link/search/${q}`;
       document.getElementById('ds-naver').href = `https://map.naver.com/p/search/${q}`;
       document.getElementById('ds-google').href = `https://www.google.com/maps/search/?api=1&query=${q}`;
+
+      const cleanName = p.name.replace(/\([^)]*\)/g, '').replace(/·/g, ' ').trim();
+      const reviewQ = encodeURIComponent(`${p.region.split('·')[0]} ${cleanName}`);
+      const igTag = encodeURIComponent(cleanName.replace(/\s+/g, ''));
+      document.getElementById('ds-blog').href = `https://search.naver.com/search.naver?where=blog&query=${reviewQ}`;
+      document.getElementById('ds-ig').href   = `https://www.instagram.com/explore/tags/${igTag}/`;
+      document.getElementById('ds-yt').href   = `https://www.youtube.com/results?search_query=${reviewQ}`;
+      document.getElementById('ds-web').href  = `https://www.google.com/search?q=${reviewQ}`;
 
       document.getElementById('detail-sheet').classList.add('open');
       if (shouldZoom) {
