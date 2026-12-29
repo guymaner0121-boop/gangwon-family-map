@@ -16,6 +16,7 @@
       --blue: #2563eb;
       --orange: #ea580c;
       --green: #059669;
+      --purple: #7c3aed;
       --shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -88,6 +89,7 @@
     .chip.type-attraction.on { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
     .chip.type-restaurant.on { background: #fff7ed; border-color: var(--orange); color: #c2410c; }
     .chip.type-cafe.on       { background: #ecfdf5; border-color: var(--green); color: #047857; }
+    .chip.type-stay.on       { background: #f5f3ff; border-color: var(--purple); color: #6d28d9; }
     .chip.fav.on             { background: #fefce8; border-color: #eab308; color: #a16207; }
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
@@ -147,9 +149,11 @@
     .gw-label.attraction { border-color: var(--blue); }
     .gw-label.restaurant { border-color: var(--orange); }
     .gw-label.cafe       { border-color: var(--green); }
+    .gw-label.stay       { border-color: var(--purple); background: #f5f3ff; color: #5b21b6; border-width: 2px; font-weight: 800; }
     .gw-label.selected.attraction { background: var(--blue); }
     .gw-label.selected.restaurant { background: var(--orange); }
     .gw-label.selected.cafe       { background: var(--green); }
+    .gw-label.selected.stay       { background: var(--purple); }
     .gw-fav-star { color: #eab308; margin-right: 2px; }
 
     /* Floating Map Controls (Bottom Right) */
@@ -198,6 +202,7 @@
     .badge.attraction { background: var(--blue); }
     .badge.restaurant { background: var(--orange); }
     .badge.cafe       { background: var(--green); }
+    .badge.stay       { background: var(--purple); }
     .pc-cat { font-size: 12px; color: var(--muted); font-weight: 600; }
     .pc-desc { font-size: 12.5px; color: #334155; line-height: 1.45; }
 
@@ -303,6 +308,7 @@
 
       <!-- Type filters -->
       <div class="strip">
+        <button class="chip type-stay on"       data-type="stay"       type="button"><span class="dot" style="background:var(--purple)"></span>숙소 <span id="cnt-stay"></span></button>
         <button class="chip type-attraction on" data-type="attraction" type="button"><span class="dot" style="background:var(--blue)"></span>명소 <span id="cnt-attraction"></span></button>
         <button class="chip type-restaurant on" data-type="restaurant" type="button"><span class="dot" style="background:var(--orange)"></span>맛집 <span id="cnt-restaurant"></span></button>
         <button class="chip type-cafe on"       data-type="cafe"       type="button"><span class="dot" style="background:var(--green)"></span>카페 <span id="cnt-cafe"></span></button>
@@ -366,8 +372,8 @@
   </div>
 
   <script>
-    const TYPE_LABEL = { attraction: '명소', restaurant: '맛집', cafe: '카페' };
-    const TYPE_COLOR = { attraction: '#2563eb', restaurant: '#ea580c', cafe: '#059669' };
+    const TYPE_LABEL = { stay: '숙소', attraction: '명소', restaurant: '맛집', cafe: '카페' };
+    const TYPE_COLOR = { stay: '#7c3aed', attraction: '#2563eb', restaurant: '#ea580c', cafe: '#059669' };
 
     const REGIONS = [
       { id: 'all', name: '전체', bounds: [[37.06, 127.62], [38.62, 129.36]] },
@@ -375,7 +381,7 @@
       { id: '속초', name: '속초', center: [38.198, 128.56], zoom: 13 },
       { id: '양양', name: '양양', center: [38.055, 128.685], zoom: 12 },
       { id: '고성', name: '고성', center: [38.37, 128.48], zoom: 11 },
-      { id: '평창', name: '평창', center: [37.668, 128.66], zoom: 11 },
+      { id: '평창', name: '평창', center: [37.64, 128.54], zoom: 11 },
       { id: '동해·삼척', name: '동해·삼척', center: [37.43, 129.14], zoom: 11 },
       { id: '춘천·홍천', name: '춘천·홍천', center: [37.82, 127.76], zoom: 11 },
       { id: '정선·태백·영월', name: '정선·태백·영월', center: [37.23, 128.68], zoom: 10 },
@@ -383,6 +389,8 @@
     ];
 
     const PLACES = [
+      // 우리 숙소
+      { id: 'stay1', name: '호텔어라운드 평창', region: '평창', type: 'stay', cat: '우리 숙소 (12/31~1/2 · 2박)', desc: '강원 평창군 봉평면 태기로 228-95 (구 더화이트호텔 평창) · 체크인 15:00 / 체크아웃 11:00 · 무료 주차 · 휘닉스 평창·블루캐니언 도보권', lat: 37.5764011, lng: 128.3334422 },
       // 강릉 명소
       { id: 'p1', name: '아르떼뮤지엄 강릉', region: '강릉', type: 'attraction', cat: '전시·포토 (실내)', desc: '초대형 몰입형 미디어아트, 아이가 그린 그림이 스크린에 살아 움직임', lat: 37.7924, lng: 128.9022 },
       { id: 'p2', name: '하슬라아트월드', region: '강릉', type: 'attraction', cat: '뷰·포토·전시 (실내+야외)', desc: '바다 절벽 위 미술관·피노키오박물관, 동그란 바다 동굴 포토존', lat: 37.7077, lng: 129.0109 },
@@ -542,7 +550,7 @@
 
     // State
     const state = {
-      activeTypes: new Set(['attraction', 'restaurant', 'cafe']),
+      activeTypes: new Set(['stay', 'attraction', 'restaurant', 'cafe']),
       activeRegion: 'all',
       favOnly: false,
       showLabels: true,
@@ -605,16 +613,16 @@
       if (state.labelMode === 'all') {
         return new Set(list.map(p => p.id));
       }
-      // 'auto': hide overlapping labels in screen pixel space
-      const priority = (p) => (p.id === state.selectedId ? 100 : (state.favs.has(p.id) ? 80 : (p.type === 'attraction' ? 30 : p.type === 'restaurant' ? 20 : 10)));
+      // 'auto': hide overlapping labels in screen pixel space (stay always wins)
+      const priority = (p) => (p.id === state.selectedId ? 100 : (p.type === 'stay' ? 95 : (state.favs.has(p.id) ? 80 : (p.type === 'attraction' ? 30 : p.type === 'restaurant' ? 20 : 10))));
       const ordered = [...list].sort((a, b) => priority(b) - priority(a));
       const placed = [];
       const visible = new Set();
       for (const p of ordered) {
         const pt = map.latLngToContainerPoint([p.lat, p.lng]);
-        const estW = Math.min(130, p.name.length * 10.5 + 14);
+        const estW = Math.min(140, p.name.length * 10.5 + 16);
         const box = { l: pt.x - estW / 2 - 2, r: pt.x + estW / 2 + 2, t: pt.y - 32, b: pt.y - 8 };
-        if (p.id === state.selectedId || !placed.some(b => !(box.r < b.l || box.l > b.r || box.b < b.t || box.t > b.b))) {
+        if (p.id === state.selectedId || p.type === 'stay' || !placed.some(b => !(box.r < b.l || box.l > b.r || box.b < b.t || box.t > b.b))) {
           visible.add(p.id);
           placed.push(box);
         }
@@ -625,9 +633,10 @@
     function makeIcon(p, isSel, showLbl) {
       const isFav = state.favs.has(p.id);
       const star = isFav ? '<span class="gw-fav-star">★</span>' : '';
+      const prefix = p.type === 'stay' ? '🏨 ' : '';
       const html = `
         <div class="gw-marker-wrap">
-          <div class="gw-label ${p.type} ${isSel ? 'selected' : ''} ${showLbl ? '' : 'hidden-lbl'}">${star}${escapeHtml(p.name)}</div>
+          <div class="gw-label ${p.type} ${isSel ? 'selected' : ''} ${showLbl ? '' : 'hidden-lbl'}">${star}${prefix}${escapeHtml(p.name)}</div>
           <div class="gw-dot ${isSel ? 'selected' : ''}" style="background:${TYPE_COLOR[p.type]}"></div>
         </div>
       `;
@@ -655,7 +664,7 @@
         const isSel = p.id === state.selectedId;
         const m = L.marker([p.lat, p.lng], {
           icon: makeIcon(p, isSel, visibleLbls.has(p.id)),
-          zIndexOffset: isSel ? 1000 : (visibleLbls.has(p.id) ? 400 : (p.type === 'attraction' ? 200 : p.type === 'restaurant' ? 150 : 100))
+          zIndexOffset: isSel ? 1000 : (p.type === 'stay' ? 850 : (visibleLbls.has(p.id) ? 400 : (p.type === 'attraction' ? 200 : p.type === 'restaurant' ? 150 : 100)))
         });
         m.on('click', () => openPlace(p, false));
         m.addTo(markersLayer);
@@ -760,7 +769,7 @@
     }
 
     // Boot counts
-    ['attraction', 'restaurant', 'cafe'].forEach(t => {
+    ['stay', 'attraction', 'restaurant', 'cafe'].forEach(t => {
       document.getElementById('cnt-' + t).textContent = `(${PLACES.filter(p => p.type === t).length})`;
     });
     saveFavs();
