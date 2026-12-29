@@ -273,7 +273,7 @@
         </div>
         <div class="top-actions">
           <button id="btn-search-toggle" class="icon-btn" type="button">검색</button>
-          <button id="btn-label-toggle" class="icon-btn active" type="button">이름표 ON</button>
+          <button id="btn-label-toggle" class="icon-btn active" type="button">이름표 자동</button>
           <button id="btn-list-toggle" class="icon-btn" type="button">목록</button>
         </div>
       </div>
@@ -289,7 +289,7 @@
         <button class="chip type-restaurant on" data-type="restaurant" type="button"><span class="dot" style="background:var(--orange)"></span>맛집 <span id="cnt-restaurant"></span></button>
         <button class="chip type-cafe on"       data-type="cafe"       type="button"><span class="dot" style="background:var(--green)"></span>카페 <span id="cnt-cafe"></span></button>
         <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
-        <button id="btn-tile-toggle" class="chip" type="button">지도스타일: 깔끔</button>
+        <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
       </div>
 
       <!-- Region pills -->
@@ -521,9 +521,10 @@
       activeRegion: 'all',
       favOnly: false,
       showLabels: true,
+      labelMode: 'auto', // 'auto' | 'all' | 'off'
       search: '',
       selectedId: null,
-      tileStyle: 'clean',
+      tileStyle: 'osm',
       favs: new Set(JSON.parse(localStorage.getItem('gw_favs_v1') || '[]'))
     };
 
@@ -534,15 +535,15 @@
     }).fitBounds([[37.06, 127.62], [38.62, 129.36]]);
     map.zoomControl.setPosition('topright');
 
-    const cleanTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-      attribution: '&copy; OpenStreetMap &copy; CARTO',
-      maxZoom: 19
-    });
-    const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 19
     });
-    cleanTiles.addTo(map);
+    const satTiles = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: '&copy; Esri',
+      maxZoom: 19
+    });
+    osmTiles.addTo(map);
 
     const markersLayer = L.layerGroup().addTo(map);
     const markerMap = new Map();
@@ -570,9 +571,34 @@
       });
     }
 
-    function makeIcon(p, isSel) {
+    function computeVisibleLabelIds(list) {
+      if (state.labelMode === 'off') {
+        const s = new Set();
+        if (state.selectedId) s.add(state.selectedId);
+        return s;
+      }
+      if (state.labelMode === 'all') {
+        return new Set(list.map(p => p.id));
+      }
+      // 'auto': hide overlapping labels in screen pixel space
+      const priority = (p) => (p.id === state.selectedId ? 100 : (state.favs.has(p.id) ? 80 : (p.type === 'attraction' ? 30 : p.type === 'restaurant' ? 20 : 10)));
+      const ordered = [...list].sort((a, b) => priority(b) - priority(a));
+      const placed = [];
+      const visible = new Set();
+      for (const p of ordered) {
+        const pt = map.latLngToContainerPoint([p.lat, p.lng]);
+        const estW = Math.min(130, p.name.length * 10.5 + 14);
+        const box = { l: pt.x - estW / 2 - 2, r: pt.x + estW / 2 + 2, t: pt.y - 32, b: pt.y - 8 };
+        if (p.id === state.selectedId || !placed.some(b => !(box.r < b.l || box.l > b.r || box.b < b.t || box.t > b.b))) {
+          visible.add(p.id);
+          placed.push(box);
+        }
+      }
+      return visible;
+    }
+
+    function makeIcon(p, isSel, showLbl) {
       const isFav = state.favs.has(p.id);
-      const showLbl = state.showLabels || isSel;
       const star = isFav ? '<span class="gw-fav-star">★</span>' : '';
       const html = `
         <div class="gw-marker-wrap">
@@ -596,14 +622,15 @@
       document.getElementById('list-title').textContent =
         (state.activeRegion === 'all' ? '전체' : state.activeRegion) + ` 장소 목록 (${list.length}곳)`;
 
+      const visibleLbls = computeVisibleLabelIds(list);
       // Put selected marker last so it stays on top
       const sorted = [...list].sort((a, b) => (a.id === state.selectedId ? 1 : 0) - (b.id === state.selectedId ? 1 : 0));
 
       sorted.forEach(p => {
         const isSel = p.id === state.selectedId;
         const m = L.marker([p.lat, p.lng], {
-          icon: makeIcon(p, isSel),
-          zIndexOffset: isSel ? 1000 : (p.type === 'attraction' ? 200 : p.type === 'restaurant' ? 150 : 100)
+          icon: makeIcon(p, isSel, visibleLbls.has(p.id)),
+          zIndexOffset: isSel ? 1000 : (visibleLbls.has(p.id) ? 400 : (p.type === 'attraction' ? 200 : p.type === 'restaurant' ? 150 : 100))
         });
         m.on('click', () => openPlace(p, false));
         m.addTo(markersLayer);
@@ -749,24 +776,38 @@
       renderList();
     });
 
+    map.on('zoomend moveend', () => {
+      if (state.labelMode === 'auto') renderMarkers();
+    });
+
     document.getElementById('btn-label-toggle').addEventListener('click', (e) => {
-      state.showLabels = !state.showLabels;
-      e.currentTarget.classList.toggle('active', state.showLabels);
-      e.currentTarget.textContent = state.showLabels ? '이름표 ON' : '이름표 OFF';
+      if (state.labelMode === 'auto') {
+        state.labelMode = 'all';
+        e.currentTarget.classList.add('active');
+        e.currentTarget.textContent = '이름표 전체';
+      } else if (state.labelMode === 'all') {
+        state.labelMode = 'off';
+        e.currentTarget.classList.remove('active');
+        e.currentTarget.textContent = '이름표 OFF';
+      } else {
+        state.labelMode = 'auto';
+        e.currentTarget.classList.add('active');
+        e.currentTarget.textContent = '이름표 자동';
+      }
       renderMarkers();
     });
 
     document.getElementById('btn-tile-toggle').addEventListener('click', (e) => {
-      if (state.tileStyle === 'clean') {
-        map.removeLayer(cleanTiles);
+      if (state.tileStyle === 'osm') {
+        map.removeLayer(osmTiles);
+        satTiles.addTo(map);
+        state.tileStyle = 'sat';
+        e.currentTarget.textContent = '지도: 위성';
+      } else {
+        map.removeLayer(satTiles);
         osmTiles.addTo(map);
         state.tileStyle = 'osm';
-        e.currentTarget.textContent = '지도스타일: 상세';
-      } else {
-        map.removeLayer(osmTiles);
-        cleanTiles.addTo(map);
-        state.tileStyle = 'clean';
-        e.currentTarget.textContent = '지도스타일: 깔끔';
+        e.currentTarget.textContent = '지도: 일반';
       }
     });
 
