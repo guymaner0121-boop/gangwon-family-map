@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>강원도 가족여행 지도 (명소 · 맛집 · 카페)</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --blue: #2563eb;
+      --orange: #ea580c;
+      --green: #059669;
+      --shadow: 0 8px 28px rgba(15, 23, 42, 0.14);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      height: 100%; height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      background: var(--bg); color: var(--text);
+      overflow: hidden;
+    }
+    #app {
+      position: relative;
+      width: 100%; height: 100%; height: 100dvh;
+      display: flex; flex-direction: column;
+    }
+    /* Top Overlay Header */
+    .topbar {
+      position: relative; z-index: 600;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: calc(8px + env(safe-area-inset-top)) 10px 8px;
+      display: flex; flex-direction: column; gap: 6px;
+      flex-shrink: 0;
+    }
+    .topbar-row1 {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .brand {
+      font-size: 15px; font-weight: 800; letter-spacing: -0.3px;
+      white-space: nowrap; display: flex; align-items: center; gap: 6px;
+    }
+    .brand-count {
+      font-size: 11px; font-weight: 600; color: var(--muted);
+      background: #f1f5f9; padding: 2px 7px; border-radius: 999px;
+    }
+    .top-actions { display: flex; align-items: center; gap: 5px; }
+    .icon-btn {
+      border: 1px solid var(--border); background: #fff; color: var(--text);
+      border-radius: 9px; padding: 5px 9px; font-size: 12px; font-weight: 600;
+      cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 4px;
+    }
+    .icon-btn.active { background: #0f172a; color: #fff; border-color: #0f172a; }
+    .search-box {
+      display: none; width: 100%;
+    }
+    .search-box.open { display: flex; gap: 6px; }
+    .search-box input {
+      flex: 1; padding: 8px 11px; border-radius: 10px;
+      border: 1px solid #cbd5e1; font-size: 14px; outline: none;
+      background: #f8fafc;
+    }
+    .search-box input:focus { border-color: var(--blue); background: #fff; }
+    /* Filter & Region strips */
+    .strip {
+      display: flex; align-items: center; gap: 5px;
+      overflow-x: auto; -webkit-overflow-scrolling: touch;
+      scrollbar-width: none; padding-bottom: 1px;
+    }
+    .strip::-webkit-scrollbar { display: none; }
+    .chip {
+      border: 1px solid var(--border); background: #fff; color: #334155;
+      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 600;
+      white-space: nowrap; cursor: pointer; flex-shrink: 0;
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: background 0.12s, color 0.12s, border-color 0.12s;
+    }
+    .chip .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+    .chip.type-attraction.on { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
+    .chip.type-restaurant.on { background: #fff7ed; border-color: var(--orange); color: #c2410c; }
+    .chip.type-cafe.on       { background: #ecfdf5; border-color: var(--green); color: #047857; }
+    .chip.fav.on             { background: #fefce8; border-color: #eab308; color: #a16207; }
+    .chip.off                { opacity: 0.45; }
+    .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
+
+    /* Main Content */
+    .workspace {
+      position: relative; flex: 1; min-height: 0; width: 100%;
+      display: flex;
+    }
+    #map { flex: 1; width: 100%; height: 100%; z-index: 1; }
+
+    /* Custom Leaflet Pin + Always-visible Label above pin */
+    .gw-marker-wrap {
+      position: relative;
+      width: 0; height: 0;
+      pointer-events: auto;
+    }
+    .gw-dot {
+      position: absolute;
+      left: -8px; top: -8px;
+      width: 16px; height: 16px;
+      border-radius: 50%;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.38);
+      transition: transform 0.12s ease;
+      cursor: pointer;
+    }
+    .gw-dot.selected {
+      width: 22px; height: 22px;
+      left: -11px; top: -11px;
+      border-width: 3px;
+      box-shadow: 0 0 0 5px rgba(15, 23, 42, 0.18), 0 4px 10px rgba(15, 23, 42, 0.45);
+    }
+    .gw-label {
+      position: absolute;
+      left: 0; bottom: 11px;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      font-size: 11px; font-weight: 700; line-height: 1.25;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.95);
+      color: #0f172a;
+      border: 1.5px solid currentColor;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.2);
+      cursor: pointer;
+      letter-spacing: -0.2px;
+    }
+    .gw-label.selected {
+      bottom: 14px;
+      font-size: 12px;
+      padding: 3px 8px;
+      color: #fff !important;
+      z-index: 9999 !important;
+    }
+    .gw-label.hidden-lbl { display: none; }
+    .gw-label.attraction { border-color: var(--blue); }
+    .gw-label.restaurant { border-color: var(--orange); }
+    .gw-label.cafe       { border-color: var(--green); }
+    .gw-label.selected.attraction { background: var(--blue); }
+    .gw-label.selected.restaurant { background: var(--orange); }
+    .gw-label.selected.cafe       { background: var(--green); }
+    .gw-fav-star { color: #eab308; margin-right: 2px; }
+
+    /* Floating Map Controls (Bottom Right) */
+    .fab-stack {
+      position: absolute; right: 12px; bottom: calc(24px + env(safe-area-inset-bottom));
+      z-index: 500; display: flex; flex-direction: column; gap: 8px;
+    }
+    .fab {
+      width: 42px; height: 42px; border-radius: 50%;
+      background: #fff; border: 1px solid var(--border);
+      box-shadow: 0 4px 14px rgba(15,23,42,0.16);
+      font-size: 18px; display: flex; align-items: center; justify-content: center;
+      cursor: pointer; color: var(--text);
+    }
+
+    /* Desktop Side List / Mobile Drawer */
+    .list-panel {
+      position: absolute; inset: 0; z-index: 550;
+      background: var(--bg);
+      transform: translateY(100%);
+      transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+      display: flex; flex-direction: column;
+    }
+    .list-panel.open { transform: translateY(0); }
+    .list-header {
+      padding: 10px 14px; background: #fff; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+      font-size: 13px; font-weight: 700;
+    }
+    .list-scroll {
+      flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      padding: 10px 12px calc(24px + env(safe-area-inset-bottom));
+      display: grid; grid-template-columns: 1fr; gap: 8px; align-content: start;
+    }
+    .place-card {
+      background: #fff; border: 1px solid var(--border); border-radius: 12px;
+      padding: 11px 12px; display: flex; flex-direction: column; gap: 5px;
+      cursor: pointer;
+    }
+    .place-card.selected { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+    .pc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .pc-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; min-width: 0; }
+    .badge {
+      font-size: 11px; font-weight: 700; color: #fff; padding: 2px 7px; border-radius: 999px; flex-shrink: 0;
+    }
+    .badge.attraction { background: var(--blue); }
+    .badge.restaurant { background: var(--orange); }
+    .badge.cafe       { background: var(--green); }
+    .pc-cat { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .pc-desc { font-size: 12.5px; color: #334155; line-height: 1.45; }
+
+    /* Bottom Detail Sheet (when a pin is selected) */
+    .detail-sheet {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 620;
+      background: #fff;
+      border-top-left-radius: 18px; border-top-right-radius: 18px;
+      box-shadow: 0 -8px 30px rgba(15, 23, 42, 0.18);
+      padding: 10px 15px calc(14px + env(safe-area-inset-bottom));
+      transform: translateY(110%);
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .detail-sheet.open { transform: translateY(0); }
+    .sheet-handle {
+      width: 38px; height: 4px; background: #cbd5e1; border-radius: 999px;
+      margin: 0 auto 10px;
+    }
+    .ds-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .ds-meta { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+    .ds-region { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .ds-name { font-size: 17px; font-weight: 800; margin: 0; line-height: 1.3; }
+    .ds-cat { font-size: 12px; color: var(--muted); margin: 4px 0 6px; font-weight: 600; }
+    .ds-desc { font-size: 13px; color: #1e293b; line-height: 1.5; margin: 0 0 12px; }
+    .ds-btns { display: flex; gap: 6px; }
+    .nav-btn {
+      flex: 1; text-decoration: none; text-align: center;
+      padding: 10px 6px; border-radius: 10px; font-size: 12.5px; font-weight: 700;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+    }
+    .nav-kakao  { background: #FEE500; color: #191919; }
+    .nav-naver  { background: #03C75A; color: #ffffff; }
+    .nav-google { background: #2563EB; color: #ffffff; }
+    .ds-close, .ds-fav {
+      border: 1px solid var(--border); background: #f8fafc; color: var(--text);
+      border-radius: 999px; width: 32px; height: 32px; font-size: 15px;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .ds-fav.on { background: #fef9c3; border-color: #eab308; color: #ca8a04; }
+
+    /* Desktop Layout */
+    @media (min-width: 900px) {
+      .list-panel {
+        position: relative; inset: auto; transform: none !important;
+        width: 360px; flex-shrink: 0;
+        border-right: 1px solid var(--border);
+        z-index: 400;
+      }
+      .workspace { flex-direction: row-reverse; }
+      #btn-list-toggle { display: none; }
+      .detail-sheet {
+        left: auto; right: 16px; bottom: 16px; width: 370px;
+        border-radius: 16px; border: 1px solid var(--border);
+        padding: 14px 16px;
+        transform: translateY(130%);
+      }
+      .sheet-handle { display: none; }
+      .fab-stack { bottom: 28px; }
+    }
+    .leaflet-control-zoom { display: none; }
+    @media (min-width: 900px) {
+      .leaflet-control-zoom { display: block; margin-top: 12px !important; margin-right: 12px !important; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="topbar-row1">
+        <div class="brand">
+          <span>강원도 여행 지도</span>
+          <span id="visible-count" class="brand-count">120곳</span>
+        </div>
+        <div class="top-actions">
+          <button id="btn-search-toggle" class="icon-btn" type="button">검색</button>
+          <button id="btn-label-toggle" class="icon-btn active" type="button">이름표 ON</button>
+          <button id="btn-list-toggle" class="icon-btn" type="button">목록</button>
+        </div>
+      </div>
+
+      <div id="search-box" class="search-box">
+        <input id="search-input" type="search" placeholder="장소, 식당, 메뉴, 지역 검색..." />
+        <button id="btn-search-clear" class="icon-btn" type="button">지우기</button>
+      </div>
+
+      <!-- Type filters -->
+      <div class="strip">
+        <button class="chip type-attraction on" data-type="attraction" type="button"><span class="dot" style="background:var(--blue)"></span>명소 <span id="cnt-attraction"></span></button>
+        <button class="chip type-restaurant on" data-type="restaurant" type="button"><span class="dot" style="background:var(--orange)"></span>맛집 <span id="cnt-restaurant"></span></button>
+        <button class="chip type-cafe on"       data-type="cafe"       type="button"><span class="dot" style="background:var(--green)"></span>카페 <span id="cnt-cafe"></span></button>
+        <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
+        <button id="btn-tile-toggle" class="chip" type="button">지도스타일: 깔끔</button>
+      </div>
+
+      <!-- Region pills -->
+      <div id="region-strip" class="strip"></div>
+    </header>
+
+    <main class="workspace">
+      <div id="map"></div>
+
+      <!-- List Drawer (mobile) / Sidebar (desktop) -->
+      <aside id="list-panel" class="list-panel">
+        <div class="list-header">
+          <span id="list-title">전체 장소 목록</span>
+          <button id="btn-list-close" class="icon-btn" type="button" style="display:none;">지도 보기</button>
+        </div>
+        <div id="list-scroll" class="list-scroll"></div>
+      </aside>
+
+      <!-- Floating Zoom / Reset Buttons -->
+      <div class="fab-stack">
+        <button id="fab-reset" class="fab" type="button" title="전체 보기" style="font-size:12px;font-weight:700;">전체</button>
+      </div>
+
+      <!-- Bottom Detail Sheet -->
+      <section id="detail-sheet" class="detail-sheet" aria-live="polite">
+        <div class="sheet-handle"></div>
+        <div class="ds-head">
+          <div style="min-width:0;flex:1;">
+            <div class="ds-meta">
+              <span id="ds-badge" class="badge attraction">명소</span>
+              <span id="ds-region" class="ds-region">강릉</span>
+            </div>
+            <h2 id="ds-name" class="ds-name"></h2>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button id="ds-fav" class="ds-fav" type="button" title="찜하기">☆</button>
+            <button id="ds-close" class="ds-close" type="button" aria-label="닫기">✕</button>
+          </div>
+        </div>
+        <div id="ds-cat" class="ds-cat"></div>
+        <p id="ds-desc" class="ds-desc"></p>
+        <div class="ds-btns">
+          <a id="ds-kakao"  class="nav-btn nav-kakao"  href="#" target="_blank" rel="noopener noreferrer">카카오맵</a>
+          <a id="ds-naver"  class="nav-btn nav-naver"  href="#" target="_blank" rel="noopener noreferrer">네이버지도</a>
+          <a id="ds-google" class="nav-btn nav-google" href="#" target="_blank" rel="noopener noreferrer">구글지도</a>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const TYPE_LABEL = { attraction: '명소', restaurant: '맛집', cafe: '카페' };
+    const TYPE_COLOR = { attraction: '#2563eb', restaurant: '#ea580c', cafe: '#059669' };
+
+    const REGIONS = [
+      { id: 'all', name: '전체', bounds: [[37.06, 127.62], [38.62, 129.36]] },
+      { id: '강릉', name: '강릉', center: [37.785, 128.91], zoom: 12 },
+      { id: '속초', name: '속초', center: [38.198, 128.56], zoom: 13 },
+      { id: '양양', name: '양양', center: [38.055, 128.685], zoom: 12 },
+      { id: '고성', name: '고성', center: [38.37, 128.48], zoom: 11 },
+      { id: '평창', name: '평창', center: [37.668, 128.66], zoom: 11 },
+      { id: '동해·삼척', name: '동해·삼척', center: [37.43, 129.14], zoom: 11 },
+      { id: '춘천·홍천', name: '춘천·홍천', center: [37.82, 127.76], zoom: 11 },
+      { id: '정선·태백·영월', name: '정선·태백·영월', center: [37.23, 128.68], zoom: 10 },
+      { id: '원주·인제', name: '원주·인제', bounds: [[37.34, 127.78], [38.05, 128.30]] }
+    ];
+
+    const PLACES = [
+      // 강릉 명소
+      { id: 'p1', name: '아르떼뮤지엄 강릉', region: '강릉', type: 'attraction', cat: '전시·포토 (실내)', desc: '초대형 몰입형 미디어아트, 아이가 그린 그림이 스크린에 살아 움직임', lat: 37.7924, lng: 128.9022 },
+      { id: 'p2', name: '하슬라아트월드', region: '강릉', type: 'attraction', cat: '뷰·포토·전시 (실내+야외)', desc: '바다 절벽 위 미술관·피노키오박물관, 동그란 바다 동굴 포토존', lat: 37.7077, lng: 129.0109 },
+      { id: 'p3', name: '에디슨과학박물관', region: '강릉', type: 'attraction', cat: '교육·박물관 (실내)', desc: '참소리축음기·에디슨 실제 발명품 해설 투어, 초등 호기심 자극', lat: 37.7958, lng: 128.8962 },
+      { id: 'p4', name: '오죽헌', region: '강릉', type: 'attraction', cat: '교육·역사 (실내+야외)', desc: '5천원·5만원권 속 율곡 이이·신사임당 생가, 역사 교과 명소', lat: 37.7792, lng: 128.8794 },
+      { id: 'p5', name: '경포 아쿠아리움', region: '강릉', type: 'attraction', cat: '생태·체험 (실내)', desc: '수달·물범 먹이주기 등 따뜻하게 둘러보는 실내 수족관', lat: 37.7905, lng: 128.9045 },
+      { id: 'p6', name: '정동진 레일바이크', region: '강릉', type: 'attraction', cat: '체험·뷰 (야외)', desc: '전동식이라 힘 안 들이고 동해 바다 옆을 달리는 해안 바이크', lat: 37.6889, lng: 129.0352 },
+      { id: 'p7', name: '주문진 도깨비방파제', region: '강릉', type: 'attraction', cat: '명소·포토 (야외)', desc: '드라마 촬영지 인증샷, 12/31 자정 불꽃놀이 행사 개최지', lat: 37.8742, lng: 128.8315 },
+      { id: 'p8', name: '안목해변', region: '강릉', type: 'attraction', cat: '뷰·산책 (야외)', desc: '겨울 바다 산책과 커피거리', lat: 37.7734, lng: 128.9472 },
+      { id: 'p9', name: '경포호수', region: '강릉', type: 'attraction', cat: '뷰·산책 (야외)', desc: '가족용 자전거 라이딩 및 호수 산책', lat: 37.7995, lng: 128.9095 },
+      // 강릉 식당
+      { id: 'p10', name: '동화가든 본점', region: '강릉', type: 'restaurant', cat: '향토명물·국물', desc: '얼큰 짬뽕순두부(어른) + 고소한 초두부(아이), 테이블링 필수', lat: 37.7912, lng: 128.9165 },
+      { id: 'p11', name: '강릉불고기 초당점', region: '강릉', type: 'restaurant', cat: '아이최애·고기', desc: '달짝지근한 한우 산더미 파불고기, 초등생 밥도둑', lat: 37.7868, lng: 128.9130 },
+      { id: 'p12', name: '엄지네포장마차 본점', region: '강릉', type: 'restaurant', cat: '향토명물·해산물', desc: '꼬막비빔밥(고추 분리 요청 가능) + 꼬막전·육사시미', lat: 37.7568, lng: 128.9062 },
+      { id: 'p13', name: '초당할머니순두부', region: '강릉', type: 'restaurant', cat: '전통한식·담백', desc: '깊고 담백한 전통 순두부백반·모두부, 속 편한 아침 식사', lat: 37.7895, lng: 128.9195 },
+      { id: 'p14', name: '실비생선구이(주문진)', region: '강릉', type: 'restaurant', cat: '생선구이·정식', desc: '고등어·임연수·가자미 구이 한 상, 호불호 없는 가족식', lat: 37.8902, lng: 128.8290 },
+      { id: 'p15', name: '강릉중앙시장', region: '강릉', type: 'restaurant', cat: '시장·먹거리투어', desc: '배니닭강정·어묵고로케·아이스크림호떡 등 간식 투어', lat: 37.7535, lng: 128.8975 },
+      // 강릉 카페
+      { id: 'p16', name: '순두부젤라또 3호점', region: '강릉', type: 'cafe', cat: '이색디저트·뷰', desc: '고소한 순두부·인절미 젤라또 (사천 3호점 통창 오션뷰)', lat: 37.8342, lng: 128.8758 },
+      { id: 'p17', name: '카페 툇마루', region: '강릉', type: 'cafe', cat: '커피명소·핫플', desc: '전국적으로 유명한 고소한 흑임자크림커피 성지', lat: 37.7945, lng: 128.9145 },
+      { id: 'p18', name: '곳(GOT)', region: '강릉', type: 'cafe', cat: '오션뷰·포토', desc: '바다 앞 대형 베이커리, 옥상 천국의 계단 포토존', lat: 37.8388, lng: 128.8720 },
+
+      // 속초 명소
+      { id: 'p19', name: '설악산 케이블카', region: '속초', type: 'attraction', cat: '뷰·명소 (실내+야외)', desc: '5분 만에 권금성 전망대 도착, 눈 덮인 설악산·동해 조망', lat: 38.1726, lng: 128.4895 },
+      { id: 'p20', name: '속초아이 대관람차', region: '속초', type: 'attraction', cat: '뷰·포토 (실내캐빈)', desc: '65m 높이 따뜻한 캐빈 안에서 내려다보는 속초 바다뷰', lat: 38.1912, lng: 128.6048 },
+      { id: 'p21', name: '얼라이브 하트', region: '속초', type: 'attraction', cat: '체험·포토 (실내)', desc: '착시 포토존 + 협동 미로 탈출 게임(다이나믹 메이즈)', lat: 38.2098, lng: 128.5340 },
+      { id: 'p22', name: '아바이마을 갯배', region: '속초', type: 'attraction', cat: '체험·명소 (야외)', desc: '아이가 직접 철선을 잡아당겨 건너는 이색 수로 체험', lat: 38.2022, lng: 128.5944 },
+      { id: 'p23', name: '설악 워터피아', region: '속초', type: 'attraction', cat: '온천·물놀이 (실내+야외)', desc: '설악산 설경을 보며 즐기는 야외 노천온천과 실내 파도풀', lat: 38.2072, lng: 128.5245 },
+      { id: 'p24', name: '국립산악박물관', region: '속초', type: 'attraction', cat: '교육·체험 (실내)', desc: '무료 입장, 암벽등반·고산등반 VR 등 초등 맞춤 체험', lat: 38.1872, lng: 128.5150 },
+      { id: 'p25', name: '영금정', region: '속초', type: 'attraction', cat: '뷰·명소 (야외)', desc: '바다 위 정자에서 파도와 일출을 보는 전망 명소', lat: 38.2055, lng: 128.6015 },
+      // 속초 식당
+      { id: 'p26', name: '청초수물회', region: '속초', type: 'restaurant', cat: '해산물·호수뷰', desc: '해전물회(어른) + 성게알비빔밥·전복죽(아이), 쾌적한 대형 매장', lat: 38.1932, lng: 128.5844 },
+      { id: 'p27', name: '속초항아리물회', region: '속초', type: 'restaurant', cat: '해산물·가족친화', desc: '물회 + 홍게살비빔밥·어린이 전복죽 구비, 주차 편리', lat: 38.1924, lng: 128.6005 },
+      { id: 'p28', name: '88생선구이', region: '속초', type: 'restaurant', cat: '숯불·생선구이', desc: '직원이 숯불에 직접 구워주는 모둠 생선구이 정식', lat: 38.2044, lng: 128.5920 },
+      { id: 'p29', name: '신다신', region: '속초', type: 'restaurant', cat: '향토명물·별미', desc: '아바이마을 오징어순대·아바이순대·아바이국밥', lat: 38.2008, lng: 128.5960 },
+      { id: 'p30', name: '감나무집 감자옹심이', region: '속초', type: 'restaurant', cat: '향토명물·온기', desc: '쫀득한 감자옹심이와 구수한 국물, 겨울 몸 녹이기 최고', lat: 38.2050, lng: 128.5892 },
+      { id: 'p31', name: '만석닭강정(중앙시장)', region: '속초', type: 'restaurant', cat: '간식·포장핫플', desc: '속초 필수 포장 닭강정(보통맛 추천)', lat: 38.2036, lng: 128.5898 },
+      // 속초 카페
+      { id: 'p32', name: '카페 너래', region: '속초', type: 'cafe', cat: '울산바위뷰·빵', desc: '통창 너머 눈 덮인 울산바위가 정면으로 보이는 베이커리', lat: 38.2108, lng: 128.5205 },
+      { id: 'p33', name: '보사노바 커피로스터스', region: '속초', type: 'cafe', cat: '오션뷰·루프탑', desc: '해변 소나무 숲과 동해 바다가 보이는 4층 카페', lat: 38.1895, lng: 128.6020 },
+
+      // 양양 명소
+      { id: 'p34', name: '낙산사', region: '양양', type: 'attraction', cat: '뷰·명소·역사 (야외)', desc: '바다 절벽 위 천년고찰, 동해안 최고 수준의 바다 절경·일출 명소', lat: 38.1246, lng: 128.6275 },
+      { id: 'p35', name: '오산리 선사유적박물관', region: '양양', type: 'attraction', cat: '교육·역사 (실내+야외)', desc: '신석기 움집과 선사 유물 전시·체험, 초등 한국사 연계', lat: 38.0812, lng: 128.6630 },
+      { id: 'p36', name: '하조대 전망대', region: '양양', type: 'attraction', cat: '뷰·명소 (야외)', desc: '기암절벽·소나무·등대가 어우러진 겨울 동해 바다 절경', lat: 38.0218, lng: 128.7290 },
+      { id: 'p37', name: '휴휴암', region: '양양', type: 'attraction', cat: '뷰·생태 (야외)', desc: '넓적한 바위 위 사찰, 바다 물고기(황어) 떼 먹이주기 체험', lat: 37.9718, lng: 128.7610 },
+      { id: 'p38', name: '서피비치', region: '양양', type: 'attraction', cat: '포토·뷰 (야외)', desc: '이국적인 해변 표지판·모래사장 인스타 감성 포토존', lat: 38.0285, lng: 128.7202 },
+      // 양양 식당
+      { id: 'p39', name: '감나무식당', region: '양양', type: 'restaurant', cat: '향토·아침식사', desc: '진하고 뽀얀 황태국밥·황태구이, 겨울 아침 보양 한 끼', lat: 38.0754, lng: 128.6231 },
+      { id: 'p40', name: '영광정 메밀국수', region: '양양', type: 'restaurant', cat: '향토명물·막국수', desc: '시원한 동치미 메밀국수와 바삭한 감자전·수육', lat: 38.0190, lng: 128.6470 },
+      { id: 'p41', name: '파머스키친', region: '양양', type: 'restaurant', cat: '수제버거·이국적', desc: '초등 3·5학년 아이들이 특히 좋아하는 두툼한 수제버거', lat: 37.9685, lng: 128.7582 },
+      { id: 'p42', name: '창바위식당', region: '양양', type: 'restaurant', cat: '보양식·백숙', desc: '푸짐하고 뜨끈한 토종닭 백숙으로 기력 보충', lat: 38.1180, lng: 128.6050 },
+      // 양양 카페
+      { id: 'p43', name: '바다뷰제빵소', region: '양양', type: 'cafe', cat: '오션뷰·베이커리', desc: '낙산해변 통창 바다 전망과 갓 구운 빵', lat: 38.1170, lng: 128.6345 },
+      { id: 'p44', name: '하조대커피', region: '양양', type: 'cafe', cat: '해변뷰·감성', desc: '겨울 바다 바로 앞에서 크림라떼 즐기는 인스타 핫플', lat: 38.0235, lng: 128.7270 },
+
+      // 고성 명소
+      { id: 'p45', name: '통일전망타워', region: '고성', type: 'attraction', cat: '교육·뷰 (실내+야외)', desc: '금강산·해금강이 보이는 최북단 전망대, 분단·역사 교육 1순위', lat: 38.5862, lng: 128.3740 },
+      { id: 'p46', name: '고성 DMZ 박물관', region: '고성', type: 'attraction', cat: '교육·역사 (실내+야외)', desc: '비무장지대의 역사와 자연생태를 입체적으로 보여주는 대형 박물관', lat: 38.5450, lng: 128.4040 },
+      { id: 'p47', name: '몽트뢰 디어밸리', region: '고성', type: 'attraction', cat: '동물·체험 (야외)', desc: '미니 열차 타고 숲속에서 사슴 먹이주는 최신 핫플', lat: 38.2485, lng: 128.4980 },
+      { id: 'p48', name: '아야진해변', region: '고성', type: 'attraction', cat: '포토·뷰 (야외)', desc: '무지개 해안도로와 투명한 바다색 인스타 해변', lat: 38.2708, lng: 128.5565 },
+      { id: 'p49', name: '화진포 역사안보전시관', region: '고성', type: 'attraction', cat: '교육·뷰 (실내+야외)', desc: '호수와 바다가 맞닿은 절경 속 별장 근현대사 코스', lat: 38.4730, lng: 128.4360 },
+      { id: 'p50', name: '바우지움 조각미술관', region: '고성', type: 'attraction', cat: '전시·포토 (실내+야외)', desc: '울산바위를 액자처럼 담아낸 건축·조각 미술관', lat: 38.2215, lng: 128.5152 },
+      // 고성 식당
+      { id: 'p51', name: '백촌막국수', region: '고성', type: 'restaurant', cat: '전국구명물·수육', desc: '야들야들한 편육과 동치미 메밀국수 성지 (테이블링 필수)', lat: 38.2682, lng: 128.5435 },
+      { id: 'p52', name: '해맞이식당(통일전망대)', region: '고성', type: 'restaurant', cat: '한식·동선최적', desc: '황태해장국·손만둣국·산채비빔밥, 관람 직후 추위 녹이기', lat: 38.5830, lng: 128.3785 },
+      { id: 'p53', name: '자매해녀촌', region: '고성', type: 'restaurant', cat: '해산물·성게알밥', desc: '해녀가 채취한 고소한 성게알밥·전복죽', lat: 38.2850, lng: 128.5490 },
+      // 고성 카페
+      { id: 'p54', name: '더엠브로시아(델피노)', region: '고성', type: 'cafe', cat: '울산바위뷰·명소', desc: '10층 통유리 너머 압도적 울산바위 설경 뷰', lat: 38.2155, lng: 128.4970 },
+      { id: 'p55', name: '바다정원', region: '고성', type: 'cafe', cat: '대형베이커리·뷰', desc: '빵·화덕피자·식사까지 가능한 초대형 오션뷰 베이커리', lat: 38.2465, lng: 128.5605 },
+      { id: 'p56', name: '글라스하우스', region: '고성', type: 'cafe', cat: '오션뷰·인스타', desc: '알록달록 서핑보드 포토존과 통창 파도 뷰', lat: 38.2570, lng: 128.5582 },
+
+      // 평창 명소
+      { id: 'p57', name: '발왕산 케이블카', region: '평창', type: 'attraction', cat: '뷰·설경 (실내+야외)', desc: '등산 없이 18분 케이블카로 해발 1,458m 눈꽃 파노라마', lat: 37.6442, lng: 128.6805 },
+      { id: 'p58', name: '애니포레(모나용평)', region: '평창', type: 'attraction', cat: '동물·설경·포토 (야외)', desc: '모노레일 타고 가는 눈 덮인 가문비나무 숲 & 알파카 목장', lat: 37.6388, lng: 128.6725 },
+      { id: 'p59', name: '대관령 하늘목장', region: '평창', type: 'attraction', cat: '동물·체험·뷰 (실내+야외)', desc: '트랙터 마차를 타고 백두대간 설원 정상까지 오르는 목장', lat: 37.6930, lng: 128.7325 },
+      { id: 'p60', name: '대관령 양떼목장', region: '평창', type: 'attraction', cat: '동물·산책·포토 (실내+야외)', desc: '하얀 설원 능선 산책로와 움막 포토존, 양 건초 먹이주기', lat: 37.6880, lng: 128.7540 },
+      { id: 'p61', name: '평창동계올림픽 기념관', region: '평창', type: 'attraction', cat: '교육·체험 (실내)', desc: 'VR 스키점프·봅슬레이 체험 무료 실내 전시관', lat: 37.6742, lng: 128.7042 },
+      { id: 'p62', name: '국립조선왕조실록박물관', region: '평창', type: 'attraction', cat: '교육·역사 (실내)', desc: '실록 원본과 디지털 전시로 초등 역사 교육 강추', lat: 37.7210, lng: 128.5975 },
+      { id: 'p63', name: '월정사 전나무숲길', region: '평창', type: 'attraction', cat: '명소·산책·설경 (야외)', desc: '눈 쌓인 아름드리 전나무 숲 평탄한 겨울 산책길', lat: 37.7310, lng: 128.5930 },
+      { id: 'p64', name: '휘닉스 스노우빌리지', region: '평창', type: 'attraction', cat: '액티비티 (야외)', desc: '대형 튜브 눈썰매와 눈놀이 슬로프', lat: 37.5815, lng: 128.3230 },
+      // 평창 식당
+      { id: 'p65', name: '대관령한우타운', region: '평창', type: 'restaurant', cat: '가성비·한우구이', desc: '정육식당 방식 한우 구이 & 한우갈비탕, 넓고 쾌적함', lat: 37.6762, lng: 128.7135 },
+      { id: 'p66', name: '황태회관', region: '평창', type: 'restaurant', cat: '향토명물·황태', desc: '황태구이(어른) + 뽀얀 황태해장국·미역국(아이)', lat: 37.6712, lng: 128.7055 },
+      { id: 'p67', name: '진태원', region: '평창', type: 'restaurant', cat: '중식·아이최애', desc: '부추·배추 듬뿍 얹은 바삭한 탕수육 맛집, 초등 최애', lat: 37.6695, lng: 128.7105 },
+      { id: 'p68', name: '납작식당', region: '평창', type: 'restaurant', cat: '향토명물·오삼', desc: '대관령 대표 명물 철판 오삼불고기와 볶음밥', lat: 37.6725, lng: 128.7082 },
+      { id: 'p69', name: '산채가(월정사)', region: '평창', type: 'restaurant', cat: '산채정식·건강', desc: '오대산 산나물 돌솥밥과 황태·더덕구이 한 상', lat: 37.7195, lng: 128.5945 },
+      // 평창 카페
+      { id: 'p70', name: '발왕산 마운틴탑 카페', region: '평창', type: 'cafe', cat: '정상설경뷰', desc: '해발 1,458m 눈꽃 산봉우리 보며 따뜻한 음료 휴식', lat: 37.6458, lng: 128.6822 },
+      { id: 'p71', name: '트리고(TRIGO)', region: '평창', type: 'cafe', cat: '산장뷰·베이커리', desc: '유럽 산장 분위기 대형 베이커리, 액티비티 전후 간식', lat: 37.6512, lng: 128.6890 },
+
+      // 동해·삼척 명소
+      { id: 'p72', name: '삼척 환선굴', region: '동해·삼척', type: 'attraction', cat: '교육·자연 (실내동굴)', desc: '모노레일 탑승 입장, 겨울에도 따뜻한 초대형 석회동굴', lat: 37.3230, lng: 129.0108 },
+      { id: 'p73', name: '도째비골 스카이밸리', region: '동해·삼척', type: 'attraction', cat: '액티비티·뷰 (야외)', desc: '59m 바다 전망대, 자이언트 슬라이드·하늘자전거', lat: 37.5522, lng: 129.1190 },
+      { id: 'p74', name: '무릉별유천지', region: '동해·삼척', type: 'attraction', cat: '뷰·액티비티 (실내+야외)', desc: '에메랄드빛 호수 뷰와 루지·알파인코스터', lat: 37.4585, lng: 129.0355 },
+      { id: 'p75', name: '삼척 해상케이블카', region: '동해·삼척', type: 'attraction', cat: '뷰·체험 (실내캐빈)', desc: '투명 크리스탈 캐빈 타고 장호항 바다 위 횡단', lat: 37.2882, lng: 129.3175 },
+      { id: 'p76', name: '삼척 해양레일바이크', region: '동해·삼척', type: 'attraction', cat: '체험·뷰 (야외)', desc: '소나무 숲과 겨울 동해 해안선을 따라 달리는 레일바이크', lat: 37.2892, lng: 129.2935 },
+      { id: 'p77', name: '추암 촛대바위', region: '동해·삼척', type: 'attraction', cat: '뷰·명소 (야외)', desc: '애국가 일출 배경 명소, 바다 위 출렁다리 산책', lat: 37.4792, lng: 129.1605 },
+      { id: 'p78', name: '논골담길·묵호등대', region: '동해·삼척', type: 'attraction', cat: '포토·산책 (야외)', desc: '바다 벽화마을 골목 산책과 등대 오션뷰', lat: 37.5498, lng: 129.1162 },
+      { id: 'p79', name: '쏠비치 삼척 오션플레이', region: '동해·삼척', type: 'attraction', cat: '온천·물놀이 (실내+야외)', desc: '동해 바다를 보며 즐기는 온수 노천 스파 & 실내 워터파크', lat: 37.4702, lng: 129.1618 },
+      // 동해·삼척 식당
+      { id: 'p80', name: '어달삼교리동치미막국수', region: '동해·삼척', type: 'restaurant', cat: '오션뷰·막국수', desc: '바다 통창 뷰 동치미 막국수와 보쌈 수육', lat: 37.5592, lng: 129.1155 },
+      { id: 'p81', name: '묵호항 대게·회타운', region: '동해·삼척', type: 'restaurant', cat: '해산물·제철대게', desc: '겨울 제철 홍게·대게찜과 대게볶음밥 연말 특식', lat: 37.5472, lng: 129.1140 },
+      { id: 'p82', name: '뜰애홍합밥(삼척)', region: '동해·삼척', type: 'restaurant', cat: '향토별미·담백', desc: '고소하고 자극 없는 삼척 홍합밥 정식', lat: 37.4455, lng: 129.1705 },
+      { id: 'p83', name: '환선굴 토속식당가', region: '동해·삼척', type: 'restaurant', cat: '향토한식·동선', desc: '산채비빔밥·감자전·칼국수, 동굴 관람 후 식사', lat: 37.3205, lng: 129.0138 },
+      // 동해·삼척 카페
+      { id: 'p84', name: '논골카페', region: '동해·삼척', type: 'cafe', cat: '등대오션뷰', desc: '언덕 위에서 묵호 바다 수평선을 내려다보는 전망 카페', lat: 37.5508, lng: 129.1180 },
+      { id: 'p85', name: '말똥도나스 동해점', region: '동해·삼척', type: 'cafe', cat: '디저트·포토', desc: '팝한 색감의 건물 포토존과 도넛·쉐이크', lat: 37.5625, lng: 129.1140 },
+      { id: 'p86', name: '마마티라(쏠비치 삼척)', region: '동해·삼척', type: 'cafe', cat: '이국적오션뷰', desc: '파란 지붕 산토리니 감성 포토존과 겨울 파도 뷰', lat: 37.4718, lng: 129.1635 },
+
+      // 춘천·홍천 명소
+      { id: 'p87', name: '홍천 알파카월드', region: '춘천·홍천', type: 'attraction', cat: '동물·체험 (야외+일부실내)', desc: '알파카와 산책하고 먹이주는 국내 최대 숲속 동물원', lat: 37.8282, lng: 127.8780 },
+      { id: 'p88', name: '비발디파크 스노위랜드', region: '춘천·홍천', type: 'attraction', cat: '액티비티 (야외)', desc: '뗏목·튜브 썰매 등 국내 최대 눈썰매 전용 테마파크', lat: 37.6462, lng: 127.6845 },
+      { id: 'p89', name: '삼악산 호수케이블카', region: '춘천·홍천', type: 'attraction', cat: '뷰·명소 (실내+야외)', desc: '국내 최장(3.6km) 케이블카로 의암호와 스카이워크 조망', lat: 37.8732, lng: 127.6948 },
+      { id: 'p90', name: '애니메이션박물관', region: '춘천·홍천', type: 'attraction', cat: '교육·체험 (실내)', desc: '드론·로봇 조종과 애니메이션 원리 체험 공간', lat: 37.8935, lng: 127.6928 },
+      { id: 'p91', name: '레고랜드 코리아', region: '춘천·홍천', type: 'attraction', cat: '테마파크 (실내+야외)', desc: '겨울 시즌 운영 (닌자고 라이드·브릭 라운지 등)', lat: 37.8824, lng: 127.6982 },
+      { id: 'p92', name: '국립춘천박물관', region: '춘천·홍천', type: 'attraction', cat: '교육·전시 (실내)', desc: '웅장한 초대형 실감 미디어아트 영상관(무료)', lat: 37.8635, lng: 127.7525 },
+      // 춘천·홍천 식당
+      { id: 'p93', name: '통나무집닭갈비', region: '춘천·홍천', type: 'restaurant', cat: '향토명물·닭갈비', desc: '아이들과 먹기 좋은 춘천 대표 닭갈비 맛집', lat: 37.9260, lng: 127.7810 },
+      { id: 'p94', name: '샘밭막국수', region: '춘천·홍천', type: 'restaurant', cat: '전통명물·감자전', desc: '담백한 메밀막국수와 겉바속촉 감자전·보쌈', lat: 37.9165, lng: 127.7565 },
+      { id: 'p95', name: '홍천한우애', region: '춘천·홍천', type: 'restaurant', cat: '한우·화로구이', desc: '알파카월드·비발디 길목 대형 한우 정육식당', lat: 37.6880, lng: 127.8550 },
+      // 춘천·홍천 카페
+      { id: 'p96', name: '카페 감자밭', region: '춘천·홍천', type: 'cafe', cat: '디저트·전국핫플', desc: '원조 춘천 감자빵 본점, 아이 간식 1순위', lat: 37.9285, lng: 127.7848 },
+      { id: 'p97', name: '댄싱카페인', region: '춘천·홍천', type: 'cafe', cat: '호수뷰·베이커리', desc: '의암호와 삼악산 케이블카가 바로 보이는 대형 카페', lat: 37.8742, lng: 127.6930 },
+      { id: 'p98', name: '산토리니(구봉산)', region: '춘천·홍천', type: 'cafe', cat: '전망·포토명소', desc: '하얀 종탑 인생샷 포토존 및 춘천 시내 전망', lat: 37.8890, lng: 127.7685 },
+
+      // 정선·태백·영월 명소
+      { id: 'p99', name: '태백 365세이프타운', region: '정선·태백·영월', type: 'attraction', cat: '교육·액티비티 (실내)', desc: '지진·산불·설해 4D 시뮬레이터 재난안전 테마파크', lat: 37.1112, lng: 129.0195 },
+      { id: 'p100', name: '하이원 스노우월드', region: '정선·태백·영월', type: 'attraction', cat: '설경·액티비티 (실내+야외)', desc: '곤돌라 백운산 눈꽃 뷰 감상 및 회전 튜브 눈썰매장', lat: 37.2072, lng: 128.8260 },
+      { id: 'p101', name: '정선 화암동굴', region: '정선·태백·영월', type: 'attraction', cat: '교육·자연 (실내동굴)', desc: '모노레일 타고 들어가는 금광+천연 종유굴', lat: 37.3502, lng: 128.7860 },
+      { id: 'p102', name: '병방치 스카이워크', region: '정선·태백·영월', type: 'attraction', cat: '뷰·스릴 (야외)', desc: '한반도 모양 지형과 동강 절벽 위 유리 전망대', lat: 37.3585, lng: 128.6590 },
+      { id: 'p103', name: '태백 고생대자연사박물관', region: '정선·태백·영월', type: 'attraction', cat: '교육·과학 (실내)', desc: '화석 발굴지 위 삼엽충·공룡 박물관', lat: 37.1120, lng: 129.0065 },
+      { id: 'p104', name: '영월 청령포', region: '정선·태백·영월', type: 'attraction', cat: '교육·역사·뷰 (야외)', desc: '배를 타고 건너가는 단종 유배지 소나무 숲', lat: 37.1755, lng: 128.4452 },
+      { id: 'p105', name: '영월 별마로천문대', region: '정선·태백·영월', type: 'attraction', cat: '교육·뷰 (실내+야외)', desc: '실제 망원경으로 겨울 별자리 관측(사전 예약 필수)', lat: 37.1982, lng: 128.4865 },
+      // 정선·태백·영월 식당
+      { id: 'p106', name: '회동집(정선시장)', region: '정선·태백·영월', type: 'restaurant', cat: '향토명물·곤드레', desc: '구수한 곤드레나물밥과 메밀전병·부꾸미', lat: 37.3802, lng: 128.6650 },
+      { id: 'p107', name: '태백 한우실비식당가', region: '정선·태백·영월', type: 'restaurant', cat: '고원한우·구이', desc: '연탄불에 구워 육즙 진한 태백 청정 한우', lat: 37.1635, lng: 128.9850 },
+      { id: 'p108', name: '성호식당(영월)', region: '정선·태백·영월', type: 'restaurant', cat: '향토명물·국물', desc: '깔끔하고 시원한 다슬기해장국·비빔밥·다슬기전', lat: 37.1818, lng: 128.4630 },
+      // 정선·태백·영월 카페
+      { id: 'p109', name: '운탄고도 1330', region: '정선·태백·영월', type: 'cafe', cat: '360도회전·설경뷰', desc: '해발 1,340m 회전 전망대 카페(하이원 정상)', lat: 37.1985, lng: 128.8225 },
+      { id: 'p110', name: '젊은달와이파크', region: '정선·태백·영월', type: 'cafe', cat: '예술전시·포토', desc: '붉은 대나무 미술관과 카페 달·초콜릿 공방', lat: 37.2740, lng: 128.2995 },
+      { id: 'p111', name: '영월 소금빵 거리', region: '정선·태백·영월', type: 'cafe', cat: '베이커리·간식', desc: '영월역 앞 갓 구운 소금빵 간식 코스', lat: 37.1825, lng: 128.4648 },
+
+      // 원주·인제 명소
+      { id: 'p112', name: '뮤지엄 산(원주)', region: '원주·인제', type: 'attraction', cat: '전시·건축·포토 (실내+야외)', desc: '안도 타다오 설계 미술관, 겨울 설경과 건축미 압도적', lat: 37.4162, lng: 127.8235 },
+      { id: 'p113', name: '소금산 그랜드밸리', region: '원주·인제', type: 'attraction', cat: '뷰·액티비티 (야외)', desc: '케이블카·출렁다리·절벽 잔도·울렁다리 협곡 코스', lat: 37.3652, lng: 127.8270 },
+      { id: 'p114', name: '바운스 오크밸리', region: '원주·인제', type: 'attraction', cat: '액티비티 (실내)', desc: '트램펄린·짚코스터·클라이밍 등 대형 실내 파크', lat: 37.4105, lng: 127.8105 },
+      { id: 'p115', name: '원대리 자작나무숲', region: '원주·인제', type: 'attraction', cat: '설경·산책·포토 (야외)', desc: '하얀 자작나무 겨울 인생샷 성지 (14시 입산 마감)', lat: 37.9970, lng: 128.2035 },
+      // 원주·인제 식당
+      { id: 'p116', name: '오색막국수(원주)', region: '원주·인제', type: 'restaurant', cat: '향토·보쌈수육', desc: '자극 없는 메밀국수와 부드러운 수육·감자전', lat: 37.3720, lng: 127.8480 },
+      { id: 'p117', name: '고향집(인제)', region: '원주·인제', type: 'restaurant', cat: '향토명물·두부구이', desc: '들기름 무쇠판 두부구이·황태구이·감자옹심이', lat: 38.0155, lng: 128.2105 },
+      // 원주·인제 카페
+      { id: 'p118', name: '스톤크릭(원주)', region: '원주·인제', type: 'cafe', cat: '얼음빙벽뷰·핫플', desc: '거대한 절벽 얼음폭포(빙벽) 통창 뷰, 겨울 인스타 1위', lat: 37.4025, lng: 127.8190 },
+      { id: 'p119', name: '사니다카페(원주)', region: '원주·인제', type: 'cafe', cat: '마운틴뷰·포토', desc: '탁 트인 산 정상 전망과 넓은 휴식 공간', lat: 37.3880, lng: 127.8420 },
+      { id: 'p120', name: '카페 하추리(인제)', region: '원주·인제', type: 'cafe', cat: '산촌감성·크림커피', desc: '동화 같은 숲속 계곡 옆 카페, 서리태 콩크림 커피', lat: 38.0195, lng: 128.2580 }
+    ];
+
+    // State
+    const state = {
+      activeTypes: new Set(['attraction', 'restaurant', 'cafe']),
+      activeRegion: 'all',
+      favOnly: false,
+      showLabels: true,
+      search: '',
+      selectedId: null,
+      tileStyle: 'clean',
+      favs: new Set(JSON.parse(localStorage.getItem('gw_favs_v1') || '[]'))
+    };
+
+    // Init Map
+    const map = L.map('map', {
+      zoomControl: true,
+      tap: true
+    }).fitBounds([[37.06, 127.62], [38.62, 129.36]]);
+    map.zoomControl.setPosition('topright');
+
+    const cleanTiles = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      attribution: '&copy; OpenStreetMap &copy; CARTO',
+      maxZoom: 19
+    });
+    const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '&copy; OpenStreetMap contributors',
+      maxZoom: 19
+    });
+    cleanTiles.addTo(map);
+
+    const markersLayer = L.layerGroup().addTo(map);
+    const markerMap = new Map();
+
+    function escapeHtml(s) {
+      return s.replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
+
+    function saveFavs() {
+      localStorage.setItem('gw_favs_v1', JSON.stringify([...state.favs]));
+      document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
+    }
+
+    function getFiltered() {
+      const q = state.search.trim().toLowerCase();
+      return PLACES.filter(p => {
+        if (!state.activeTypes.has(p.type)) return false;
+        if (state.activeRegion !== 'all' && p.region !== state.activeRegion) return false;
+        if (state.favOnly && !state.favs.has(p.id)) return false;
+        if (q) {
+          const hay = `${p.name} ${p.region} ${p.cat} ${p.desc}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    function makeIcon(p, isSel) {
+      const isFav = state.favs.has(p.id);
+      const showLbl = state.showLabels || isSel;
+      const star = isFav ? '<span class="gw-fav-star">★</span>' : '';
+      const html = `
+        <div class="gw-marker-wrap">
+          <div class="gw-label ${p.type} ${isSel ? 'selected' : ''} ${showLbl ? '' : 'hidden-lbl'}">${star}${escapeHtml(p.name)}</div>
+          <div class="gw-dot ${isSel ? 'selected' : ''}" style="background:${TYPE_COLOR[p.type]}"></div>
+        </div>
+      `;
+      return L.divIcon({
+        html,
+        className: '',
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+    }
+
+    function renderMarkers() {
+      markersLayer.clearLayers();
+      markerMap.clear();
+      const list = getFiltered();
+      document.getElementById('visible-count').textContent = `${list.length}곳`;
+      document.getElementById('list-title').textContent =
+        (state.activeRegion === 'all' ? '전체' : state.activeRegion) + ` 장소 목록 (${list.length}곳)`;
+
+      // Put selected marker last so it stays on top
+      const sorted = [...list].sort((a, b) => (a.id === state.selectedId ? 1 : 0) - (b.id === state.selectedId ? 1 : 0));
+
+      sorted.forEach(p => {
+        const isSel = p.id === state.selectedId;
+        const m = L.marker([p.lat, p.lng], {
+          icon: makeIcon(p, isSel),
+          zIndexOffset: isSel ? 1000 : (p.type === 'attraction' ? 200 : p.type === 'restaurant' ? 150 : 100)
+        });
+        m.on('click', () => openPlace(p, false));
+        m.addTo(markersLayer);
+        markerMap.set(p.id, m);
+      });
+    }
+
+    function renderList() {
+      const list = getFiltered();
+      const box = document.getElementById('list-scroll');
+      if (!list.length) {
+        box.innerHTML = `<div style="text-align:center;color:var(--muted);padding:36px 12px;font-size:13px;">조건에 맞는 장소가 없습니다.</div>`;
+        return;
+      }
+      box.innerHTML = list.map(p => {
+        const isSel = p.id === state.selectedId;
+        const fav = state.favs.has(p.id) ? '★ ' : '';
+        return `
+          <div class="place-card ${isSel ? 'selected' : ''}" data-id="${p.id}">
+            <div class="pc-top">
+              <div class="pc-title">
+                <span class="badge ${p.type}">${TYPE_LABEL[p.type]}</span>
+                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fav}${escapeHtml(p.name)}</span>
+              </div>
+              <span style="font-size:11.5px;color:var(--muted);flex-shrink:0;">${p.region}</span>
+            </div>
+            <div class="pc-cat">${escapeHtml(p.cat)}</div>
+            <div class="pc-desc">${escapeHtml(p.desc)}</div>
+          </div>
+        `;
+      }).join('');
+      box.querySelectorAll('.place-card').forEach(el => {
+        el.addEventListener('click', () => {
+          const p = PLACES.find(x => x.id === el.dataset.id);
+          if (!p) return;
+          document.getElementById('list-panel').classList.remove('open');
+          openPlace(p, true);
+        });
+      });
+    }
+
+    function openPlace(p, shouldZoom) {
+      state.selectedId = p.id;
+      const badge = document.getElementById('ds-badge');
+      badge.className = `badge ${p.type}`;
+      badge.textContent = TYPE_LABEL[p.type];
+      document.getElementById('ds-region').textContent = p.region;
+      document.getElementById('ds-name').textContent = p.name;
+      document.getElementById('ds-cat').textContent = p.cat;
+      document.getElementById('ds-desc').textContent = p.desc;
+
+      const favBtn = document.getElementById('ds-fav');
+      const isFav = state.favs.has(p.id);
+      favBtn.textContent = isFav ? '★' : '☆';
+      favBtn.classList.toggle('on', isFav);
+
+      const q = encodeURIComponent(`강원도 ${p.region.split('·')[0]} ${p.name}`);
+      document.getElementById('ds-kakao').href = `https://map.kakao.com/link/search/${q}`;
+      document.getElementById('ds-naver').href = `https://map.naver.com/p/search/${q}`;
+      document.getElementById('ds-google').href = `https://www.google.com/maps/search/?api=1&query=${q}`;
+
+      document.getElementById('detail-sheet').classList.add('open');
+      if (shouldZoom) {
+        map.setView([p.lat, p.lng], Math.max(map.getZoom(), 14), { animate: true });
+      }
+      renderMarkers();
+      renderList();
+    }
+
+    function closeSheet() {
+      state.selectedId = null;
+      document.getElementById('detail-sheet').classList.remove('open');
+      renderMarkers();
+      renderList();
+    }
+
+    function renderRegionStrip() {
+      const strip = document.getElementById('region-strip');
+      strip.innerHTML = REGIONS.map(r =>
+        `<button class="chip region ${r.id === state.activeRegion ? 'on' : ''}" data-region="${r.id}" type="button">${r.name}</button>`
+      ).join('');
+      strip.querySelectorAll('.chip.region').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const rid = btn.dataset.region;
+          state.activeRegion = rid;
+          const reg = REGIONS.find(r => r.id === rid);
+          strip.querySelectorAll('.chip.region').forEach(b => b.classList.toggle('on', b.dataset.region === rid));
+          if (reg.bounds) map.fitBounds(reg.bounds, { padding: [36, 36] });
+          else map.setView(reg.center, reg.zoom, { animate: true });
+          renderMarkers();
+          renderList();
+        });
+      });
+    }
+
+    // Boot counts
+    ['attraction', 'restaurant', 'cafe'].forEach(t => {
+      document.getElementById('cnt-' + t).textContent = `(${PLACES.filter(p => p.type === t).length})`;
+    });
+    saveFavs();
+    renderRegionStrip();
+    renderMarkers();
+    renderList();
+
+    // Events
+    map.on('click', () => closeSheet());
+    document.getElementById('ds-close').addEventListener('click', closeSheet);
+    document.getElementById('ds-fav').addEventListener('click', () => {
+      if (!state.selectedId) return;
+      if (state.favs.has(state.selectedId)) state.favs.delete(state.selectedId);
+      else state.favs.add(state.selectedId);
+      saveFavs();
+      const isFav = state.favs.has(state.selectedId);
+      const favBtn = document.getElementById('ds-fav');
+      favBtn.textContent = isFav ? '★' : '☆';
+      favBtn.classList.toggle('on', isFav);
+      renderMarkers();
+      renderList();
+    });
+
+    document.querySelectorAll('.chip[data-type]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = btn.dataset.type;
+        if (state.activeTypes.has(t)) {
+          if (state.activeTypes.size === 1) return; // keep at least one
+          state.activeTypes.delete(t);
+          btn.classList.remove('on');
+          btn.classList.add('off');
+        } else {
+          state.activeTypes.add(t);
+          btn.classList.add('on');
+          btn.classList.remove('off');
+        }
+        renderMarkers();
+        renderList();
+      });
+    });
+
+    document.getElementById('btn-fav-only').addEventListener('click', (e) => {
+      state.favOnly = !state.favOnly;
+      e.currentTarget.classList.toggle('on', state.favOnly);
+      renderMarkers();
+      renderList();
+    });
+
+    document.getElementById('btn-label-toggle').addEventListener('click', (e) => {
+      state.showLabels = !state.showLabels;
+      e.currentTarget.classList.toggle('active', state.showLabels);
+      e.currentTarget.textContent = state.showLabels ? '이름표 ON' : '이름표 OFF';
+      renderMarkers();
+    });
+
+    document.getElementById('btn-tile-toggle').addEventListener('click', (e) => {
+      if (state.tileStyle === 'clean') {
+        map.removeLayer(cleanTiles);
+        osmTiles.addTo(map);
+        state.tileStyle = 'osm';
+        e.currentTarget.textContent = '지도스타일: 상세';
+      } else {
+        map.removeLayer(osmTiles);
+        cleanTiles.addTo(map);
+        state.tileStyle = 'clean';
+        e.currentTarget.textContent = '지도스타일: 깔끔';
+      }
+    });
+
+    document.getElementById('btn-search-toggle').addEventListener('click', (e) => {
+      const box = document.getElementById('search-box');
+      const open = box.classList.toggle('open');
+      e.currentTarget.classList.toggle('active', open);
+      if (open) document.getElementById('search-input').focus();
+    });
+    document.getElementById('search-input').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderMarkers();
+      renderList();
+    });
+    document.getElementById('btn-search-clear').addEventListener('click', () => {
+      document.getElementById('search-input').value = '';
+      state.search = '';
+      renderMarkers();
+      renderList();
+    });
+
+    document.getElementById('btn-list-toggle').addEventListener('click', () => {
+      const panel = document.getElementById('list-panel');
+      const isOpen = panel.classList.toggle('open');
+      document.getElementById('btn-list-close').style.display = isOpen ? 'inline-flex' : 'none';
+    });
+    document.getElementById('btn-list-close').addEventListener('click', () => {
+      document.getElementById('list-panel').classList.remove('open');
+    });
+
+    document.getElementById('fab-reset').addEventListener('click', () => {
+      state.activeRegion = 'all';
+      document.querySelectorAll('.chip.region').forEach(b => b.classList.toggle('on', b.dataset.region === 'all'));
+      map.fitBounds([[37.06, 127.62], [38.62, 129.36]]);
+      renderMarkers();
+      renderList();
+    });
+  </script>
+</body>
+</html>
