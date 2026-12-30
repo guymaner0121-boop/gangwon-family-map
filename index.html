@@ -292,7 +292,7 @@
       <div class="topbar-row1">
         <div class="brand">
           <span>강원도 여행 지도</span>
-          <span id="visible-count" class="brand-count">120곳</span>
+          <span id="visible-count" class="brand-count">122곳</span>
         </div>
         <div class="top-actions">
           <button id="btn-search-toggle" class="icon-btn" type="button">검색</button>
@@ -523,7 +523,8 @@
       { id: 'p101', name: '정선 화암동굴', region: '정선·태백·영월', type: 'attraction', cat: '교육·자연 (실내동굴)', desc: '모노레일 타고 들어가는 금광+천연 종유굴', lat: 37.3502, lng: 128.7860 },
       { id: 'p102', name: '병방치 스카이워크', region: '정선·태백·영월', type: 'attraction', cat: '뷰·스릴 (야외)', desc: '한반도 모양 지형과 동강 절벽 위 유리 전망대', lat: 37.3585, lng: 128.6590 },
       { id: 'p103', name: '태백 고생대자연사박물관', region: '정선·태백·영월', type: 'attraction', cat: '교육·과학 (실내)', desc: '화석 발굴지 위 삼엽충·공룡 박물관', lat: 37.1120, lng: 129.0065 },
-      { id: 'p104', name: '영월 청령포', region: '정선·태백·영월', type: 'attraction', cat: '교육·역사·뷰 (야외)', desc: '배를 타고 건너가는 단종 유배지 소나무 숲', lat: 37.1755, lng: 128.4452 },
+      { id: 'p104', name: '청령포(단종유배지)', region: '정선·태백·영월', type: 'attraction', cat: '교육·역사·문화유적 (야외)', desc: '강원 영월군 남면 광천리 산67-1 · 배를 타고 건너가는 단종 유배지 소나무 숲 (성인 3,000원 / 청소년 2,500원 / 어린이 2,000원 · 033-372-1240)', lat: 37.1754, lng: 128.4446 },
+      { id: 'p121', name: '영월 장릉(단종왕릉)', region: '정선·태백·영월', type: 'attraction', cat: '교육·역사·세계유산 (실내+야외)', desc: '유네스코 세계유산 단종 왕릉과 단종역사관, 청령포(단종유배지)에서 차로 5분 거리라 함께 묶기 좋은 역사 코스', lat: 37.1963, lng: 128.4526 },
       { id: 'p105', name: '영월 별마로천문대', region: '정선·태백·영월', type: 'attraction', cat: '교육·뷰 (실내+야외)', desc: '실제 망원경으로 겨울 별자리 관측(사전 예약 필수)', lat: 37.1982, lng: 128.4865 },
       // 정선·태백·영월 식당
       { id: 'p106', name: '회동집(정선시장)', region: '정선·태백·영월', type: 'restaurant', cat: '향토명물·곤드레', desc: '구수한 곤드레나물밥과 메밀전병·부꾸미', lat: 37.3802, lng: 128.6650 },
@@ -598,7 +599,8 @@
         if (state.favOnly && !state.favs.has(p.id)) return false;
         if (q) {
           const hay = `${p.name} ${p.region} ${p.cat} ${p.desc}`.toLowerCase();
-          if (!hay.includes(q)) return false;
+          const qCompact = q.replace(/\s+/g, '');
+          if (!hay.includes(q) && !hay.replace(/\s+/g, '').includes(qCompact)) return false;
         }
         return true;
       });
@@ -614,7 +616,7 @@
         return new Set(list.map(p => p.id));
       }
       // 'auto': hide overlapping labels in screen pixel space (stay always wins)
-      const priority = (p) => (p.id === state.selectedId ? 100 : (p.type === 'stay' ? 95 : (state.favs.has(p.id) ? 80 : (p.type === 'attraction' ? 30 : p.type === 'restaurant' ? 20 : 10))));
+      const priority = (p) => (p.id === state.selectedId ? 100 : (p.type === 'stay' ? 95 : (state.favs.has(p.id) ? 80 : (p.id === 'p104' ? 60 : (p.type === 'attraction' ? 30 : p.type === 'restaurant' ? 20 : 10)))));
       const ordered = [...list].sort((a, b) => priority(b) - priority(a));
       const placed = [];
       const visible = new Set();
@@ -706,6 +708,26 @@
       });
     }
 
+    function resolveCity(p) {
+      if (!p.region.includes('·')) return p.region;
+      const cities = p.region.split('·');
+      const matched = cities.find(c => p.name.includes(c) || p.desc.includes(c));
+      if (matched) return matched;
+      if (p.region === '정선·태백·영월') {
+        return p.lng < 128.56 ? '영월' : (p.lng > 128.92 ? '태백' : '정선');
+      }
+      if (p.region === '동해·삼척') {
+        return p.lat < 37.45 ? '삼척' : '동해';
+      }
+      if (p.region === '춘천·홍천') {
+        return (p.lat < 37.84 && p.lng > 127.67) ? '홍천' : '춘천';
+      }
+      if (p.region === '원주·인제') {
+        return p.lat > 37.70 ? '인제' : '원주';
+      }
+      return cities[0];
+    }
+
     function openPlace(p, shouldZoom) {
       state.selectedId = p.id;
       const badge = document.getElementById('ds-badge');
@@ -721,13 +743,15 @@
       favBtn.textContent = isFav ? '★' : '☆';
       favBtn.classList.toggle('on', isFav);
 
-      const q = encodeURIComponent(`강원도 ${p.region.split('·')[0]} ${p.name}`);
+      const city = resolveCity(p);
+      const cleanName = p.name.replace(/\([^)]*\)/g, '').replace(/·/g, ' ').trim();
+      const baseQuery = cleanName.includes(city) ? cleanName : `${city} ${cleanName}`;
+      const q = encodeURIComponent(`강원도 ${baseQuery}`);
       document.getElementById('ds-kakao').href = `https://map.kakao.com/link/search/${q}`;
       document.getElementById('ds-naver').href = `https://map.naver.com/p/search/${q}`;
       document.getElementById('ds-google').href = `https://www.google.com/maps/search/?api=1&query=${q}`;
 
-      const cleanName = p.name.replace(/\([^)]*\)/g, '').replace(/·/g, ' ').trim();
-      const reviewQ = encodeURIComponent(`${p.region.split('·')[0]} ${cleanName}`);
+      const reviewQ = encodeURIComponent(baseQuery);
       const igTag = encodeURIComponent(cleanName.replace(/\s+/g, ''));
       document.getElementById('ds-blog').href = `https://search.naver.com/search.naver?where=blog&query=${reviewQ}`;
       document.getElementById('ds-ig').href   = `https://www.instagram.com/explore/tags/${igTag}/`;
