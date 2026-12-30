@@ -71,6 +71,62 @@
       background: #f8fafc;
     }
     .search-box input:focus { border-color: var(--blue); background: #fff; }
+    .search-btn-ext {
+      background: var(--blue); color: #fff; border-color: var(--blue);
+    }
+    .search-results {
+      display: none; flex-direction: column; gap: 6px;
+      max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
+      padding: 8px;
+    }
+    .search-results.open { display: flex; }
+    .sr-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; font-weight: 700; color: var(--muted); padding: 0 2px;
+    }
+    .sr-item {
+      background: #fff; border: 1px solid var(--border); border-radius: 10px;
+      padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .sr-item-info { min-width: 0; flex: 1; }
+    .sr-item-name { font-size: 13px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sr-item-addr { font-size: 11px; color: var(--muted); margin-top: 2px; line-height: 1.3; word-break: keep-all; }
+    .sr-add-btn {
+      border: 1px solid var(--blue); background: #eff6ff; color: #1d4ed8;
+      border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .sr-form {
+      background: #fff; border: 1.5px solid var(--blue); border-radius: 10px;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .sr-form-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .sr-form input[type="text"] {
+      width: 100%; padding: 7px 9px; border-radius: 8px;
+      border: 1px solid #cbd5e1; font-size: 13px; outline: none;
+    }
+    .sr-form input[type="text"]:focus { border-color: var(--blue); }
+    .sr-cat-btn {
+      border: 1px solid var(--border); background: #fff; color: #334155;
+      border-radius: 999px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .sr-cat-btn.on.stay       { background: #f5f3ff; border-color: var(--purple); color: #6d28d9; }
+    .sr-cat-btn.on.attraction { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
+    .sr-cat-btn.on.restaurant { background: #fff7ed; border-color: var(--orange); color: #c2410c; }
+    .sr-cat-btn.on.cafe       { background: #ecfdf5; border-color: var(--green); color: #047857; }
+    .sr-msg { font-size: 12px; color: var(--muted); text-align: center; padding: 8px 4px; line-height: 1.45; }
+    .sr-manual-row { display: flex; justify-content: flex-end; gap: 6px; padding-top: 2px; }
+    .custom-tag {
+      font-size: 10.5px; font-weight: 700; color: #475569;
+      background: #e2e8f0; padding: 2px 6px; border-radius: 999px; flex-shrink: 0;
+    }
+    .ds-del {
+      border: 1px solid #fecaca; background: #fef2f2; color: #dc2626;
+      border-radius: 999px; padding: 0 10px; height: 32px; font-size: 12px; font-weight: 700;
+      cursor: pointer; display: none; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .ds-del.show { display: inline-flex; }
     /* Filter & Region strips */
     .strip {
       display: flex; align-items: center; gap: 5px;
@@ -330,16 +386,18 @@
           <span id="visible-count" class="brand-count">122곳</span>
         </div>
         <div class="top-actions">
-          <button id="btn-search-toggle" class="icon-btn" type="button">검색</button>
+          <button id="btn-search-toggle" class="icon-btn" type="button">찾기·추가</button>
           <button id="btn-label-toggle" class="icon-btn active" type="button">이름표 자동</button>
           <button id="btn-list-toggle" class="icon-btn" type="button">목록</button>
         </div>
       </div>
 
       <div id="search-box" class="search-box">
-        <input id="search-input" type="search" placeholder="장소, 식당, 메뉴, 지역 검색..." />
+        <input id="search-input" type="search" placeholder="장소·식당·주소 검색 후 지도 추가..." enterkeyhint="search" />
+        <button id="btn-search-ext" class="icon-btn search-btn-ext" type="button">지도 검색</button>
         <button id="btn-search-clear" class="icon-btn" type="button">지우기</button>
       </div>
+      <div id="search-results" class="search-results" aria-live="polite"></div>
 
       <!-- Type filters -->
       <div class="strip">
@@ -388,10 +446,12 @@
             <div class="ds-meta">
               <span id="ds-badge" class="badge attraction">명소</span>
               <span id="ds-region" class="ds-region">강릉</span>
+              <span id="ds-custom" class="custom-tag" style="display:none;">직접 추가</span>
             </div>
             <h2 id="ds-name" class="ds-name"></h2>
           </div>
           <div style="display:flex;gap:6px;">
+            <button id="ds-del" class="ds-del" type="button" title="추가한 장소 삭제">삭제</button>
             <button id="ds-fav" class="ds-fav" type="button" title="찜하기">☆</button>
             <button id="ds-close" class="ds-close" type="button" aria-label="닫기">✕</button>
           </div>
@@ -592,6 +652,30 @@
       { id: 'p120', name: '카페 하추리(인제)', region: '원주·인제', type: 'cafe', cat: '산촌감성·크림커피', desc: '동화 같은 숲속 계곡 옆 카페, 서리태 콩크림 커피', lat: 38.0195, lng: 128.2580 }
     ];
 
+    // Load user-added places from localStorage
+    const CUSTOM_STORAGE_KEY = 'gw_custom_places_v1';
+    function loadCustomPlaces() {
+      try {
+        const arr = JSON.parse(localStorage.getItem(CUSTOM_STORAGE_KEY) || '[]');
+        return Array.isArray(arr) ? arr.filter(x => x && x.id && x.name && Number.isFinite(Number(x.lat)) && Number.isFinite(Number(x.lng))) : [];
+      } catch (e) {
+        return [];
+      }
+    }
+    const customPlaces = loadCustomPlaces().map(p => ({ ...p, lat: Number(p.lat), lng: Number(p.lng), custom: true }));
+    PLACES.push(...customPlaces);
+
+    function saveCustomPlaces() {
+      const onlyCustom = PLACES.filter(p => p.custom);
+      localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify(onlyCustom));
+    }
+
+    function updateCounts() {
+      ['stay', 'attraction', 'restaurant', 'cafe'].forEach(t => {
+        document.getElementById('cnt-' + t).textContent = `(${PLACES.filter(p => p.type === t).length})`;
+      });
+    }
+
     // State
     const state = {
       activeTypes: new Set(['stay', 'attraction', 'restaurant', 'cafe']),
@@ -756,6 +840,7 @@
                 <div class="pc-title">
                   <span class="badge ${p.type}">${TYPE_LABEL[p.type]}</span>
                   <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fav}${escapeHtml(p.name)}</span>
+                  ${p.custom ? '<span class="custom-tag">추가</span>' : ''}
                 </div>
                 <span style="font-size:11.5px;color:var(--muted);flex-shrink:0;">${p.region}</span>
               </div>
@@ -820,6 +905,8 @@
       document.getElementById('ds-name').textContent = p.name;
       document.getElementById('ds-cat').textContent = p.cat;
       document.getElementById('ds-desc').textContent = p.desc;
+      document.getElementById('ds-custom').style.display = p.custom ? 'inline-block' : 'none';
+      document.getElementById('ds-del').classList.toggle('show', Boolean(p.custom));
 
       const favBtn = document.getElementById('ds-fav');
       const isFav = state.favs.has(p.id);
@@ -876,9 +963,7 @@
     }
 
     // Boot counts
-    ['stay', 'attraction', 'restaurant', 'cafe'].forEach(t => {
-      document.getElementById('cnt-' + t).textContent = `(${PLACES.filter(p => p.type === t).length})`;
-    });
+    updateCounts();
     saveFavs();
     saveChecked();
     renderRegionStrip();
@@ -897,6 +982,22 @@
     // Events
     map.on('click', () => closeSheet());
     document.getElementById('ds-close').addEventListener('click', closeSheet);
+    document.getElementById('ds-del').addEventListener('click', () => {
+      if (!state.selectedId) return;
+      const idx = PLACES.findIndex(p => p.id === state.selectedId && p.custom);
+      if (idx === -1) return;
+      const target = PLACES[idx];
+      if (!confirm(`"${target.name}" 장소를 지도와 목록에서 삭제할까요?`)) return;
+      PLACES.splice(idx, 1);
+      state.favs.delete(target.id);
+      state.checked.delete(target.id);
+      if (state.checked.size === 0) state.checkedOnly = false;
+      saveCustomPlaces();
+      saveFavs();
+      saveChecked();
+      updateCounts();
+      closeSheet();
+    });
     document.getElementById('ds-fav').addEventListener('click', () => {
       if (!state.selectedId) return;
       if (state.favs.has(state.selectedId)) state.favs.delete(state.selectedId);
@@ -1012,20 +1113,240 @@
       }
     });
 
+    function detectRegion(lat, lng, addrText) {
+      const text = addrText || '';
+      const mapRules = [
+        ['강릉', '강릉'], ['속초', '속초'], ['양양', '양양'],
+        ['고성', '고성'], ['평창', '평창'],
+        ['동해', '동해·삼척'], ['삼척', '동해·삼척'],
+        ['춘천', '춘천·홍천'], ['홍천', '춘천·홍천'],
+        ['정선', '정선·태백·영월'], ['태백', '정선·태백·영월'], ['영월', '정선·태백·영월'],
+        ['원주', '원주·인제'], ['인제', '원주·인제']
+      ];
+      for (const [kw, reg] of mapRules) {
+        if (text.includes(kw)) return reg;
+      }
+      // Fallback to nearest defined region center
+      let best = '강릉', bestDist = Infinity;
+      for (const r of REGIONS) {
+        if (!r.center) continue;
+        const d = Math.hypot(r.center[0] - lat, r.center[1] - lng);
+        if (d < bestDist) { bestDist = d; best = r.id; }
+      }
+      return best;
+    }
+
+    function guessPlaceType(item) {
+      const cls = (item.class || '').toLowerCase();
+      const typ = (item.type || '').toLowerCase();
+      if (typ === 'cafe' || typ === 'bakery' || (item.name || '').includes('카페')) return 'cafe';
+      if (typ === 'restaurant' || typ === 'fast_food' || typ === 'food_court') return 'restaurant';
+      if (typ === 'hotel' || typ === 'motel' || typ === 'resort' || typ === 'guest_house' || typ === 'hostel' || typ === 'chalet' || cls === 'tourism' && typ === 'camp_site') return 'stay';
+      return 'attraction';
+    }
+
+    function closeSearchResults() {
+      const box = document.getElementById('search-results');
+      box.classList.remove('open');
+      box.innerHTML = '';
+    }
+
+    function openAddForm(item) {
+      const box = document.getElementById('search-results');
+      box.classList.add('open');
+      let pickedType = item.suggestedType || 'attraction';
+      const defaultName = item.name || '';
+      const addrShort = item.addr || '';
+
+      const renderForm = () => {
+        const types = ['stay', 'attraction', 'restaurant', 'cafe'];
+        box.innerHTML = `
+          <div class="sr-form">
+            <div class="sr-head">
+              <span>지도에 새 장소 추가</span>
+              <button type="button" class="icon-btn" id="sr-form-cancel" style="padding:2px 7px;font-size:11px;">취소</button>
+            </div>
+            <input type="text" id="sr-f-name" value="${escapeHtml(defaultName)}" placeholder="장소 이름 (예: 강릉 중앙시장)" />
+            <div class="sr-form-row">
+              ${types.map(t => `<button type="button" class="sr-cat-btn ${t} ${pickedType === t ? 'on' : ''}" data-pick="${t}">${TYPE_LABEL[t]}</button>`).join('')}
+            </div>
+            <input type="text" id="sr-f-desc" value="${escapeHtml(addrShort)}" placeholder="메모 또는 주소 (선택)" />
+            <div style="font-size:11px;color:var(--muted);">위치: ${item.lat.toFixed(5)}, ${item.lng.toFixed(5)} · 지역: ${escapeHtml(detectRegion(item.lat, item.lng, addrShort + ' ' + defaultName))}</div>
+            <button type="button" class="lt-btn primary" id="sr-f-confirm" style="padding:9px 12px;font-size:13px;">지도에 추가하기</button>
+          </div>
+        `;
+        box.querySelectorAll('.sr-cat-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            pickedType = btn.dataset.pick;
+            box.querySelectorAll('.sr-cat-btn').forEach(b => b.classList.toggle('on', b.dataset.pick === pickedType));
+          });
+        });
+        document.getElementById('sr-form-cancel').addEventListener('click', closeSearchResults);
+        document.getElementById('sr-f-confirm').addEventListener('click', () => {
+          const nameVal = document.getElementById('sr-f-name').value.trim();
+          if (!nameVal) {
+            alert('장소 이름을 입력해 주세요.');
+            return;
+          }
+          const descVal = document.getElementById('sr-f-desc').value.trim() || '직접 검색해서 추가한 장소';
+          const region = detectRegion(item.lat, item.lng, descVal + ' ' + addrShort + ' ' + nameVal);
+          const newPlace = {
+            id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            name: nameVal,
+            region,
+            type: pickedType,
+            cat: '직접 추가',
+            desc: descVal,
+            lat: Number(item.lat),
+            lng: Number(item.lng),
+            custom: true
+          };
+          PLACES.push(newPlace);
+          state.activeTypes.add(pickedType);
+          const typeChip = document.querySelector(`.chip[data-type="${pickedType}"]`);
+          if (typeChip) { typeChip.classList.add('on'); typeChip.classList.remove('off'); }
+          state.checked.add(newPlace.id);
+          state.search = '';
+          document.getElementById('search-input').value = '';
+          if (state.activeRegion !== 'all' && state.activeRegion !== region) {
+            state.activeRegion = 'all';
+            document.querySelectorAll('.chip.region').forEach(b => b.classList.toggle('on', b.dataset.region === 'all'));
+          }
+          saveCustomPlaces();
+          saveChecked();
+          updateCounts();
+          closeSearchResults();
+          document.getElementById('search-box').classList.remove('open');
+          document.getElementById('btn-search-toggle').classList.remove('active');
+          document.getElementById('list-panel').classList.remove('open');
+          openPlace(newPlace, true);
+        });
+      };
+      renderForm();
+    }
+
+    async function searchExternalPlaces(rawQuery) {
+      const q = (rawQuery || '').trim();
+      const box = document.getElementById('search-results');
+      if (!q) {
+        box.classList.add('open');
+        box.innerHTML = `<div class="sr-msg">추가할 장소 이름이나 주소를 입력한 뒤 <b>지도 검색</b>을 눌러주세요.</div>`;
+        return;
+      }
+      box.classList.add('open');
+      box.innerHTML = `<div class="sr-msg">"${escapeHtml(q)}" 지도에서 검색 중...</div>`;
+
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&countrycodes=kr&limit=8&addressdetails=1&viewbox=127.4,38.7,129.5,37.0&bounded=0&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+
+        if (!Array.isArray(data) || !data.length) {
+          box.innerHTML = `
+            <div class="sr-msg">
+              지도 검색 결과가 없습니다.<br/>
+              지역명을 함께 적거나(예: <b>평창 ${escapeHtml(q)}</b>),<br/>
+              원하는 위치로 지도를 옮긴 뒤 아래 버튼으로 직접 추가할 수 있어요.
+            </div>
+            <div class="sr-manual-row">
+              <button type="button" class="lt-btn" id="sr-close-empty">닫기</button>
+              <button type="button" class="sr-add-btn" id="sr-add-manual">+ 현재 지도 중심에 직접 추가</button>
+            </div>
+          `;
+          document.getElementById('sr-close-empty').addEventListener('click', closeSearchResults);
+          document.getElementById('sr-add-manual').addEventListener('click', () => {
+            const c = map.getCenter();
+            openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
+          });
+          return;
+        }
+
+        const items = data.map(d => {
+          const shortName = d.name || (d.display_name ? d.display_name.split(',')[0].trim() : q);
+          const cleanAddr = (d.display_name || '')
+            .split(',')
+            .map(s => s.trim())
+            .filter(s => s && s !== '대한민국' && s !== 'South Korea')
+            .slice(0, 4)
+            .reverse()
+            .join(' ');
+          return {
+            name: shortName,
+            addr: cleanAddr,
+            lat: Number(d.lat),
+            lng: Number(d.lon),
+            suggestedType: guessPlaceType(d)
+          };
+        });
+
+        box.innerHTML = `
+          <div class="sr-head">
+            <span>지도 검색 결과 (${items.length}곳)</span>
+            <button type="button" class="icon-btn" id="sr-close-btn" style="padding:2px 7px;font-size:11px;">닫기</button>
+          </div>
+          ${items.map((it, idx) => `
+            <div class="sr-item">
+              <div class="sr-item-info">
+                <div class="sr-item-name">${escapeHtml(it.name)}</div>
+                <div class="sr-item-addr">${escapeHtml(it.addr)}</div>
+              </div>
+              <button type="button" class="sr-add-btn" data-idx="${idx}">+ 추가</button>
+            </div>
+          `).join('')}
+          <div class="sr-manual-row">
+            <button type="button" class="lt-btn" id="sr-add-manual2">찾는 곳이 없나요? 지도 중심에 직접 추가</button>
+          </div>
+        `;
+        document.getElementById('sr-close-btn').addEventListener('click', closeSearchResults);
+        box.querySelectorAll('.sr-add-btn').forEach(btn => {
+          btn.addEventListener('click', () => openAddForm(items[Number(btn.dataset.idx)]));
+        });
+        document.getElementById('sr-add-manual2').addEventListener('click', () => {
+          const c = map.getCenter();
+          openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
+        });
+      } catch (err) {
+        box.innerHTML = `
+          <div class="sr-msg">지도 검색에 실패했습니다. 잠시 후 다시 시도하거나 직접 추가해 주세요.</div>
+          <div class="sr-manual-row">
+            <button type="button" class="lt-btn" id="sr-close-err">닫기</button>
+            <button type="button" class="sr-add-btn" id="sr-add-manual-err">+ 현재 지도 중심에 직접 추가</button>
+          </div>
+        `;
+        document.getElementById('sr-close-err').addEventListener('click', closeSearchResults);
+        document.getElementById('sr-add-manual-err').addEventListener('click', () => {
+          const c = map.getCenter();
+          openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
+        });
+      }
+    }
+
     document.getElementById('btn-search-toggle').addEventListener('click', (e) => {
       const box = document.getElementById('search-box');
       const open = box.classList.toggle('open');
       e.currentTarget.classList.toggle('active', open);
       if (open) document.getElementById('search-input').focus();
+      else closeSearchResults();
     });
     document.getElementById('search-input').addEventListener('input', (e) => {
       state.search = e.target.value;
       renderMarkers();
       renderList();
     });
+    document.getElementById('search-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        searchExternalPlaces(e.target.value);
+      }
+    });
+    document.getElementById('btn-search-ext').addEventListener('click', () => {
+      searchExternalPlaces(document.getElementById('search-input').value);
+    });
     document.getElementById('btn-search-clear').addEventListener('click', () => {
       document.getElementById('search-input').value = '';
       state.search = '';
+      closeSearchResults();
       renderMarkers();
       renderList();
     });
