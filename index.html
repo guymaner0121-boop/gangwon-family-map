@@ -153,13 +153,13 @@
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
     .chip.share              { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
-    .sync-pill               { cursor: default; font-size: 11px; color: #475569; background: #f8fafc; }
-    .sync-pill .sdot         { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block; }
-    .sync-pill.ok            { border-color: #86efac; background: #f0fdf4; color: #15803d; }
+    .sync-pill               { position: absolute; left: 10px; top: 10px; z-index: 500; cursor: default; font-size: 11px; font-weight: 700; color: #475569; background: rgba(255,255,255,0.94); border: 1px solid var(--border); border-radius: 999px; padding: 4px 9px; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 8px rgba(15,23,42,0.14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .sync-pill .sdot         { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block; flex-shrink: 0; }
+    .sync-pill.ok            { border-color: #86efac; background: rgba(240,253,244,0.96); color: #15803d; }
     .sync-pill.ok .sdot      { background: #22c55e; }
-    .sync-pill.syncing       { border-color: #fde047; background: #fefce8; color: #a16207; }
+    .sync-pill.syncing       { border-color: #fde047; background: rgba(254,252,232,0.96); color: #a16207; }
     .sync-pill.syncing .sdot { background: #eab308; }
-    .sync-pill.err           { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .sync-pill.err           { border-color: #fecaca; background: rgba(254,242,242,0.96); color: #b91c1c; }
     .sync-pill.err .sdot     { background: #ef4444; }
     .gw-toast {
       position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
@@ -457,7 +457,6 @@
         <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
         <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
         <button id="btn-share" class="chip share" type="button">공유 링크</button>
-        <span id="sync-pill" class="chip sync-pill syncing" title="Firebase 실시간 동기화 상태"><span class="sdot"></span><span id="sync-text">연결 중...</span></span>
       </div>
 
       <!-- Region pills -->
@@ -466,6 +465,7 @@
 
     <main class="workspace">
       <div id="map"></div>
+      <div id="sync-pill" class="sync-pill syncing" title="Firebase 실시간 동기화 상태"><span class="sdot"></span><span id="sync-text">연결 중...</span></div>
       <div id="pick-banner" class="pick-banner" role="status">
         <span>추가할 위치를 지도에서 톡 눌러주세요</span>
         <button id="btn-pick-cancel" type="button">취소</button>
