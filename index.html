@@ -6,6 +6,8 @@
   <title>강원도 가족여행 지도 (명소 · 맛집 · 카페)</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <style>
     :root {
       --bg: #f8fafc;
@@ -151,6 +153,14 @@
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
     .chip.share              { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
+    .sync-pill               { cursor: default; font-size: 11px; color: #475569; background: #f8fafc; }
+    .sync-pill .sdot         { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block; }
+    .sync-pill.ok            { border-color: #86efac; background: #f0fdf4; color: #15803d; }
+    .sync-pill.ok .sdot      { background: #22c55e; }
+    .sync-pill.syncing       { border-color: #fde047; background: #fefce8; color: #a16207; }
+    .sync-pill.syncing .sdot { background: #eab308; }
+    .sync-pill.err           { border-color: #fecaca; background: #fef2f2; color: #b91c1c; }
+    .sync-pill.err .sdot     { background: #ef4444; }
     .gw-toast {
       position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
       transform: translateX(-50%) translateY(16px);
@@ -446,6 +456,7 @@
         <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
         <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
         <button id="btn-share" class="chip share" type="button">공유 링크</button>
+        <span id="sync-pill" class="chip sync-pill syncing" title="Firebase 실시간 동기화 상태"><span class="sdot"></span><span id="sync-text">연결 중...</span></span>
       </div>
 
       <!-- Region pills -->
@@ -860,7 +871,185 @@
       };
     }
 
-    function persistState(immediate = false) {
+    // Firebase Real-Time Sync (Spark Free Plan)
+    const FIREBASE_CONFIG = {
+      apiKey: "AIzaSyBiRu4CT0L4GMdAF3IcNaWYOP9pfcMum58",
+      appId: "1:896528580019:web:4269eed810a1daba305fc6",
+      authDomain: "gangwon-family-map-2026.firebaseapp.com",
+      measurementId: "G-2ZWEEB3PDL",
+      messagingSenderId: "896528580019",
+      projectId: "gangwon-family-map-2026",
+      storageBucket: "gangwon-family-map-2026.firebasestorage.app"
+    };
+    const CLIENT_ID = 'c_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+    let tripDocRef = null;
+    let cloudReady = false;
+    let skipCloudPush = false;
+    let cloudPushTimer = null;
+
+    function setSyncStatus(mode, text) {
+      const pill = document.getElementById('sync-pill');
+      const label = document.getElementById('sync-text');
+      if (!pill || !label) return;
+      pill.classList.remove('ok', 'syncing', 'err');
+      pill.classList.add(mode);
+      label.textContent = text;
+    }
+
+    function buildCloudPayload() {
+      return {
+        activeRegion: state.activeRegion,
+        activeTypes: [...state.activeTypes],
+        favOnly: state.favOnly,
+        checkedOnly: state.checkedOnly,
+        labelMode: state.labelMode,
+        tileStyle: state.tileStyle,
+        favs: [...state.favs],
+        checked: [...state.checked],
+        customPlaces: PLACES.filter(x => x.custom).map(x => ({
+          id: x.id,
+          name: x.name,
+          region: x.region,
+          type: x.type,
+          cat: x.cat,
+          desc: x.desc,
+          lat: Number(Number(x.lat).toFixed(5)),
+          lng: Number(Number(x.lng).toFixed(5)),
+          custom: true
+        })),
+        updatedAt: Date.now(),
+        updatedBy: CLIENT_ID
+      };
+    }
+
+    function pushCloudState(immediate = false) {
+      if (!tripDocRef || !cloudReady || skipCloudPush) return;
+      const run = () => {
+        if (!tripDocRef || !cloudReady || skipCloudPush) return;
+        setSyncStatus('syncing', '저장 중...');
+        tripDocRef.set(buildCloudPayload(), { merge: true })
+          .then(() => setSyncStatus('ok', '실시간 동기화'))
+          .catch(() => setSyncStatus('err', '오프라인 저장'));
+      };
+      clearTimeout(cloudPushTimer);
+      if (immediate) run();
+      else cloudPushTimer = setTimeout(run, 300);
+    }
+
+    function applyCloudState(data) {
+      if (!data || typeof data !== 'object') return;
+      skipCloudPush = true;
+      try {
+        // 1) Sync custom places
+        for (let i = PLACES.length - 1; i >= 0; i--) {
+          if (PLACES[i].custom) PLACES.splice(i, 1);
+        }
+        if (Array.isArray(data.customPlaces)) {
+          data.customPlaces.forEach(p => {
+            if (!p || !p.id || !p.name || !Number.isFinite(Number(p.lat)) || !Number.isFinite(Number(p.lng))) return;
+            PLACES.push({
+              id: String(p.id),
+              name: String(p.name),
+              region: String(p.region || '강릉'),
+              type: ALL_TYPES.includes(p.type) ? p.type : 'attraction',
+              cat: String(p.cat || '직접 추가'),
+              desc: String(p.desc || ''),
+              lat: Number(p.lat),
+              lng: Number(p.lng),
+              custom: true
+            });
+          });
+        }
+        saveCustomPlaces();
+
+        // 2) Sync favs & checked sets
+        state.favs = new Set(Array.isArray(data.favs) ? data.favs.map(String) : []);
+        state.checked = new Set(Array.isArray(data.checked) ? data.checked.map(String) : []);
+
+        // 3) Sync filters & display modes
+        if (Array.isArray(data.activeTypes) && data.activeTypes.length) {
+          const validTypes = data.activeTypes.filter(t => ALL_TYPES.includes(t));
+          if (validTypes.length) state.activeTypes = new Set(validTypes);
+        }
+        if (REGIONS.some(r => r.id === data.activeRegion)) {
+          state.activeRegion = data.activeRegion;
+        }
+        state.favOnly = Boolean(data.favOnly);
+        state.checkedOnly = Boolean(data.checkedOnly && state.checked.size > 0);
+        if (['auto', 'all', 'off'].includes(data.labelMode)) state.labelMode = data.labelMode;
+        if (['osm', 'sat'].includes(data.tileStyle) && data.tileStyle !== state.tileStyle) {
+          state.tileStyle = data.tileStyle;
+          if (state.tileStyle === 'sat') {
+            map.removeLayer(osmTiles);
+            satTiles.addTo(map);
+          } else {
+            map.removeLayer(satTiles);
+            osmTiles.addTo(map);
+          }
+        }
+
+        // Persist locally & re-render
+        localStorage.setItem('gw_favs_v1', JSON.stringify([...state.favs]));
+        document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
+        localStorage.setItem('gw_checked_v1', JSON.stringify([...state.checked]));
+        const n = state.checked.size;
+        document.getElementById('cnt-checked').textContent = `(${n})`;
+        const showBtn = document.getElementById('btn-show-checked-map');
+        if (showBtn) {
+          showBtn.textContent = state.checkedOnly ? `전체 지도 보기 (체크 ${n}곳)` : `체크만 지도 보기 (${n}곳)`;
+          showBtn.classList.toggle('active', state.checkedOnly);
+        }
+        const chip = document.getElementById('btn-checked-only');
+        if (chip) chip.classList.toggle('on', state.checkedOnly);
+
+        updateCounts();
+        syncControlUiFromState();
+        renderRegionStrip();
+        renderMarkers();
+        renderList();
+        persistState(true, false);
+      } finally {
+        skipCloudPush = false;
+      }
+    }
+
+    function initCloudSync() {
+      if (typeof firebase === 'undefined' || !firebase.firestore) {
+        setSyncStatus('err', '오프라인 저장');
+        return;
+      }
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        const db = firebase.firestore();
+        tripDocRef = db.collection('trips').doc('gangwon-2026');
+        let firstSnap = true;
+        tripDocRef.onSnapshot((doc) => {
+          cloudReady = true;
+          if (!doc.exists) {
+            setSyncStatus('ok', '실시간 동기화');
+            if (firstSnap) {
+              firstSnap = false;
+              pushCloudState(true);
+            }
+            return;
+          }
+          const data = doc.data();
+          const isRemoteChange = data && data.updatedBy !== CLIENT_ID;
+          if (isRemoteChange) {
+            applyCloudState(data);
+            if (!firstSnap) showToast('다른 기기 변경사항이 실시간 반영되었습니다!');
+          }
+          firstSnap = false;
+          setSyncStatus('ok', '실시간 동기화');
+        }, () => {
+          setSyncStatus('err', '오프라인 저장');
+        });
+      } catch (e) {
+        setSyncStatus('err', '오프라인 저장');
+      }
+    }
+
+    function persistState(immediate = false, syncCloud = true) {
       const run = () => {
         const c = map.getCenter();
         const view = {
@@ -884,6 +1073,7 @@
       clearTimeout(persistTimer);
       if (immediate) run();
       else persistTimer = setTimeout(run, 220);
+      if (syncCloud) pushCloudState(immediate);
     }
 
     const markersLayer = L.layerGroup().addTo(map);
@@ -1172,10 +1362,11 @@
     renderRegionStrip();
     renderMarkers();
     renderList();
-    persistState(true);
+    persistState(true, false);
     if (sharedSnap) {
       showToast('공유받은 최종 상태(체크·추가장소·화면)를 불러왔습니다!', 3000);
     }
+    initCloudSync();
 
     function fitToPlaces(list) {
       if (!list.length) return;
@@ -1319,7 +1510,7 @@
 
     map.on('zoomend moveend', () => {
       if (state.labelMode === 'auto') renderMarkers();
-      persistState();
+      persistState(false, false);
     });
 
     document.getElementById('btn-label-toggle').addEventListener('click', (e) => {
