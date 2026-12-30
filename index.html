@@ -163,6 +163,30 @@
       white-space: nowrap;
     }
     .gw-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .pick-banner {
+      display: none; position: absolute; left: 12px; right: 12px; top: 12px; z-index: 540;
+      background: rgba(15, 23, 42, 0.94); color: #fff;
+      border-radius: 12px; padding: 10px 12px;
+      font-size: 12.5px; font-weight: 700;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+      align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .pick-banner.show { display: flex; }
+    .pick-banner button {
+      border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.12);
+      color: #fff; border-radius: 8px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+    }
+    .sr-ext-links {
+      display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 2px;
+    }
+    .sr-ext-link {
+      text-decoration: none; font-size: 11.5px; font-weight: 700;
+      padding: 5px 9px; border-radius: 8px; border: 1px solid var(--border);
+      background: #fff; color: #334155;
+    }
+    .sr-ext-link.naver { border-color: #86efac; background: #f0fdf4; color: #15803d; }
+    .sr-ext-link.kakao { border-color: #fde047; background: #fefce8; color: #a16207; }
+    #map.picking { cursor: crosshair !important; }
 
     /* Main Content */
     .workspace {
@@ -396,7 +420,7 @@
       <div class="topbar-row1">
         <div class="brand">
           <span>강원도 여행 지도</span>
-          <span id="visible-count" class="brand-count">122곳</span>
+          <span id="visible-count" class="brand-count">123곳</span>
         </div>
         <div class="top-actions">
           <button id="btn-search-toggle" class="icon-btn" type="button">찾기·추가</button>
@@ -406,7 +430,7 @@
       </div>
 
       <div id="search-box" class="search-box">
-        <input id="search-input" type="search" placeholder="장소·식당·주소 검색 후 지도 추가..." enterkeyhint="search" />
+        <input id="search-input" type="search" placeholder="상호명 · 도로명주소(예: 태기로 174) · 좌표" enterkeyhint="search" />
         <button id="btn-search-ext" class="icon-btn search-btn-ext" type="button">지도 검색</button>
         <button id="btn-search-clear" class="icon-btn" type="button">지우기</button>
       </div>
@@ -430,6 +454,10 @@
 
     <main class="workspace">
       <div id="map"></div>
+      <div id="pick-banner" class="pick-banner" role="status">
+        <span>추가할 위치를 지도에서 톡 눌러주세요</span>
+        <button id="btn-pick-cancel" type="button">취소</button>
+      </div>
 
       <!-- List Drawer (mobile) / Sidebar (desktop) -->
       <aside id="list-panel" class="list-panel">
@@ -590,6 +618,7 @@
       { id: 'p62', name: '국립조선왕조실록박물관', region: '평창', type: 'attraction', cat: '교육·역사 (실내)', desc: '실록 원본과 디지털 전시로 초등 역사 교육 강추', lat: 37.7210, lng: 128.5975 },
       { id: 'p63', name: '월정사 전나무숲길', region: '평창', type: 'attraction', cat: '명소·산책·설경 (야외)', desc: '눈 쌓인 아름드리 전나무 숲 평탄한 겨울 산책길', lat: 37.7310, lng: 128.5930 },
       { id: 'p64', name: '휘닉스 스노우빌리지', region: '평창', type: 'attraction', cat: '액티비티 (야외)', desc: '대형 튜브 눈썰매와 눈놀이 슬로프', lat: 37.5815, lng: 128.3230 },
+      { id: 'p122', name: '휘닉스 평창 루지랜드', region: '평창', type: 'attraction', cat: '액티비티·레저 (야외)', desc: '강원 평창군 봉평면 태기로 174 (펭귄슬로프) · 1.4km 트랙 무동력 루지 썰매, 호텔어라운드 평창 인근 (033-330-6232)', lat: 37.58055, lng: 128.32996 },
       // 평창 식당
       { id: 'p65', name: '대관령한우타운', region: '평창', type: 'restaurant', cat: '가성비·한우구이', desc: '정육식당 방식 한우 구이 & 한우갈비탕, 넓고 쾌적함', lat: 37.6762, lng: 128.7135 },
       { id: 'p66', name: '황태회관', region: '평창', type: 'restaurant', cat: '향토명물·황태', desc: '황태구이(어른) + 뽀얀 황태해장국·미역국(아이)', lat: 37.6712, lng: 128.7055 },
@@ -1157,8 +1186,37 @@
       }
     }
 
+    // Pick-on-map mode helpers
+    let pickMode = false;
+    let pickPendingName = '';
+    function startPickMode(nameHint) {
+      pickMode = true;
+      pickPendingName = (nameHint || '').trim();
+      closeSearchResults();
+      document.getElementById('list-panel').classList.remove('open');
+      document.getElementById('detail-sheet').classList.remove('open');
+      document.getElementById('pick-banner').classList.add('show');
+      document.getElementById('map').classList.add('picking');
+    }
+    function stopPickMode() {
+      pickMode = false;
+      document.getElementById('pick-banner').classList.remove('show');
+      document.getElementById('map').classList.remove('picking');
+    }
+    document.getElementById('btn-pick-cancel').addEventListener('click', stopPickMode);
+
     // Events
-    map.on('click', () => closeSheet());
+    map.on('click', (e) => {
+      if (pickMode) {
+        const nameHint = pickPendingName;
+        stopPickMode();
+        document.getElementById('search-box').classList.add('open');
+        document.getElementById('btn-search-toggle').classList.add('active');
+        openAddForm({ name: nameHint, addr: '', lat: e.latlng.lat, lng: e.latlng.lng, suggestedType: 'attraction' });
+        return;
+      }
+      closeSheet();
+    });
     document.getElementById('ds-close').addEventListener('click', closeSheet);
     document.getElementById('ds-del').addEventListener('click', () => {
       if (!state.selectedId) return;
@@ -1422,36 +1480,85 @@
       renderForm();
     }
 
+    function parseCoordsFromText(text) {
+      if (!text) return null;
+      // Match @lat,lng (Google Maps URL), query=lat,lng, or raw "lat, lng"
+      const mAt = text.match(/@(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/);
+      if (mAt) return { lat: Number(mAt[1]), lng: Number(mAt[2]) };
+      const mQ = text.match(/query=(-?\d{1,2}\.\d{3,}),\s*(-?\d{1,3}\.\d{3,})/);
+      if (mQ) return { lat: Number(mQ[1]), lng: Number(mQ[2]) };
+      const mRaw = text.match(/^\s*(-?\d{1,2}\.\d{2,})\s*[,\s]\s*(-?\d{1,3}\.\d{2,})\s*$/);
+      if (mRaw) {
+        const lat = Number(mRaw[1]), lng = Number(mRaw[2]);
+        if (lat >= 33 && lat <= 39.5 && lng >= 124 && lng <= 132) return { lat, lng };
+      }
+      return null;
+    }
+
+    async function fetchNominatim(query) {
+      const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&countrycodes=kr&limit=8&addressdetails=1&viewbox=127.4,38.7,129.5,37.0&bounded=0&q=${encodeURIComponent(query)}`;
+      const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    }
+
     async function searchExternalPlaces(rawQuery) {
       const q = (rawQuery || '').trim();
       const box = document.getElementById('search-results');
       if (!q) {
         box.classList.add('open');
-        box.innerHTML = `<div class="sr-msg">추가할 장소 이름이나 주소를 입력한 뒤 <b>지도 검색</b>을 눌러주세요.</div>`;
+        box.innerHTML = `
+          <div class="sr-msg">
+            <b>상호명</b> · <b>도로명 주소</b>(예: 태기로 174) · <b>좌표</b>를 입력한 뒤 <b>지도 검색</b>을 눌러주세요.
+          </div>
+          <div class="sr-manual-row">
+            <button type="button" class="sr-add-btn" id="sr-pick-empty">📍 지도 탭해서 위치 찍기</button>
+          </div>
+        `;
+        document.getElementById('sr-pick-empty').addEventListener('click', () => startPickMode(''));
         return;
       }
+
+      // 1) Direct coordinate or Google Maps URL paste
+      const coords = parseCoordsFromText(q);
+      if (coords) {
+        openAddForm({ name: '', addr: `${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}`, lat: coords.lat, lng: coords.lng, suggestedType: 'attraction' });
+        return;
+      }
+
       box.classList.add('open');
       box.innerHTML = `<div class="sr-msg">"${escapeHtml(q)}" 지도에서 검색 중...</div>`;
 
       try {
-        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&countrycodes=kr&limit=8&addressdetails=1&viewbox=127.4,38.7,129.5,37.0&bounded=0&q=${encodeURIComponent(q)}`;
-        const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
+        let data = await fetchNominatim(q);
+        // Retry with "강원" prefix if user didn't include a province/city hint
+        if (!data.length && !q.includes('강원')) {
+          data = await fetchNominatim(`강원 ${q}`);
+        }
 
-        if (!Array.isArray(data) || !data.length) {
+        const qEnc = encodeURIComponent(`강원 ${q}`);
+        const naverHref = `https://map.naver.com/p/search/${qEnc}`;
+        const kakaoHref = `https://map.kakao.com/link/search/${qEnc}`;
+
+        if (!data.length) {
           box.innerHTML = `
             <div class="sr-msg">
-              지도 검색 결과가 없습니다.<br/>
-              지역명을 함께 적거나(예: <b>평창 ${escapeHtml(q)}</b>),<br/>
-              원하는 위치로 지도를 옮긴 뒤 아래 버튼으로 직접 추가할 수 있어요.
+              <b>"${escapeHtml(q)}"</b> 상호명이 무료 지도(OpenStreetMap)에 등록되어 있지 않습니다.<br/>
+              아래에서 <b>도로명 주소</b>를 확인해 검색하거나, 지도를 직접 탭해 추가하세요!
             </div>
-            <div class="sr-manual-row">
+            <div class="sr-ext-links">
+              <a class="sr-ext-link naver" href="${naverHref}" target="_blank" rel="noopener noreferrer">네이버지도 주소 찾기 ↗</a>
+              <a class="sr-ext-link kakao" href="${kakaoHref}" target="_blank" rel="noopener noreferrer">카카오맵 주소 찾기 ↗</a>
+            </div>
+            <div class="sr-manual-row" style="justify-content:center;flex-wrap:wrap;margin-top:4px;">
+              <button type="button" class="sr-add-btn" id="sr-pick-btn">📍 지도 탭해서 위치 찍기</button>
+              <button type="button" class="lt-btn" id="sr-add-manual">+ 현재 지도 중심에 추가</button>
               <button type="button" class="lt-btn" id="sr-close-empty">닫기</button>
-              <button type="button" class="sr-add-btn" id="sr-add-manual">+ 현재 지도 중심에 직접 추가</button>
             </div>
           `;
           document.getElementById('sr-close-empty').addEventListener('click', closeSearchResults);
+          document.getElementById('sr-pick-btn').addEventListener('click', () => startPickMode(q));
           document.getElementById('sr-add-manual').addEventListener('click', () => {
             const c = map.getCenter();
             openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
@@ -1491,27 +1598,31 @@
               <button type="button" class="sr-add-btn" data-idx="${idx}">+ 추가</button>
             </div>
           `).join('')}
-          <div class="sr-manual-row">
-            <button type="button" class="lt-btn" id="sr-add-manual2">찾는 곳이 없나요? 지도 중심에 직접 추가</button>
+          <div class="sr-manual-row" style="flex-wrap:wrap;">
+            <button type="button" class="lt-btn" id="sr-pick-btn2">📍 지도 탭해서 위치 찍기</button>
+            <button type="button" class="lt-btn" id="sr-add-manual2">현재 지도 중심에 추가</button>
           </div>
         `;
         document.getElementById('sr-close-btn').addEventListener('click', closeSearchResults);
         box.querySelectorAll('.sr-add-btn').forEach(btn => {
           btn.addEventListener('click', () => openAddForm(items[Number(btn.dataset.idx)]));
         });
+        document.getElementById('sr-pick-btn2').addEventListener('click', () => startPickMode(q));
         document.getElementById('sr-add-manual2').addEventListener('click', () => {
           const c = map.getCenter();
           openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
         });
       } catch (err) {
         box.innerHTML = `
-          <div class="sr-msg">지도 검색에 실패했습니다. 잠시 후 다시 시도하거나 직접 추가해 주세요.</div>
-          <div class="sr-manual-row">
+          <div class="sr-msg">지도 검색에 실패했습니다. 지도를 탭해 직접 위치를 찍거나 잠시 후 다시 시도해 주세요.</div>
+          <div class="sr-manual-row" style="justify-content:center;flex-wrap:wrap;">
+            <button type="button" class="sr-add-btn" id="sr-pick-err">📍 지도 탭해서 위치 찍기</button>
+            <button type="button" class="lt-btn" id="sr-add-manual-err">+ 현재 지도 중심에 추가</button>
             <button type="button" class="lt-btn" id="sr-close-err">닫기</button>
-            <button type="button" class="sr-add-btn" id="sr-add-manual-err">+ 현재 지도 중심에 직접 추가</button>
           </div>
         `;
         document.getElementById('sr-close-err').addEventListener('click', closeSearchResults);
+        document.getElementById('sr-pick-err').addEventListener('click', () => startPickMode(q));
         document.getElementById('sr-add-manual-err').addEventListener('click', () => {
           const c = map.getCenter();
           openAddForm({ name: q, addr: '', lat: c.lat, lng: c.lng, suggestedType: 'attraction' });
