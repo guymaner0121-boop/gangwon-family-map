@@ -153,7 +153,9 @@
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
     .chip.share              { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
-    .sync-pill               { position: absolute; left: 10px; top: 10px; z-index: 500; cursor: default; font-size: 11px; font-weight: 700; color: #475569; background: rgba(255,255,255,0.94); border: 1px solid var(--border); border-radius: 999px; padding: 4px 9px; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 8px rgba(15,23,42,0.14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+    .map-top-bar             { position: absolute; left: 10px; top: 10px; z-index: 500; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; max-width: calc(100% - 20px); pointer-events: none; }
+    .map-top-bar > *         { pointer-events: auto; }
+    .sync-pill               { cursor: default; font-size: 11px; font-weight: 700; color: #475569; background: rgba(255,255,255,0.94); border: 1px solid var(--border); border-radius: 999px; padding: 5px 9px; display: inline-flex; align-items: center; gap: 5px; box-shadow: 0 2px 8px rgba(15,23,42,0.14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap; }
     .sync-pill .sdot         { width: 7px; height: 7px; border-radius: 50%; background: #94a3b8; display: inline-block; flex-shrink: 0; }
     .sync-pill.ok            { border-color: #86efac; background: rgba(240,253,244,0.96); color: #15803d; }
     .sync-pill.ok .sdot      { background: #22c55e; }
@@ -161,6 +163,8 @@
     .sync-pill.syncing .sdot { background: #eab308; }
     .sync-pill.err           { border-color: #fecaca; background: rgba(254,242,242,0.96); color: #b91c1c; }
     .sync-pill.err .sdot     { background: #ef4444; }
+    .fav-float-btn           { cursor: pointer; font-size: 11.5px; font-weight: 800; color: #854d0e; background: rgba(255,255,255,0.95); border: 1.5px solid #eab308; border-radius: 999px; padding: 5px 10px; display: inline-flex; align-items: center; gap: 4px; box-shadow: 0 2px 8px rgba(15,23,42,0.14); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); white-space: nowrap; transition: background 0.12s, color 0.12s; }
+    .fav-float-btn.on        { background: #eab308; border-color: #ca8a04; color: #ffffff; }
     .gw-toast {
       position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
       transform: translateX(-50%) translateY(16px);
@@ -454,7 +458,7 @@
         <button class="chip type-restaurant on" data-type="restaurant" type="button"><span class="dot" style="background:var(--orange)"></span>맛집 <span id="cnt-restaurant"></span></button>
         <button class="chip type-cafe on"       data-type="cafe"       type="button"><span class="dot" style="background:var(--green)"></span>카페 <span id="cnt-cafe"></span></button>
         <button id="btn-checked-only" class="chip checked-filter" type="button">☑ 체크만 <span id="cnt-checked">(0)</span></button>
-        <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
+        <button id="btn-fav-only" class="chip fav" type="button">★ 즐겨찾기만 <span id="cnt-fav">(0)</span></button>
         <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
         <button id="btn-share" class="chip share" type="button">공유 링크</button>
       </div>
@@ -465,7 +469,10 @@
 
     <main class="workspace">
       <div id="map"></div>
-      <div id="sync-pill" class="sync-pill syncing" title="Firebase 실시간 동기화 상태"><span class="sdot"></span><span id="sync-text">연결 중...</span></div>
+      <div class="map-top-bar">
+        <div id="sync-pill" class="sync-pill syncing" title="Firebase 실시간 동기화 상태"><span class="sdot"></span><span id="sync-text">연결 중...</span></div>
+        <button id="fab-fav-only" class="fav-float-btn" type="button" title="즐겨찾기(별)한 곳만 지도에 표시">★ 즐겨찾기만 <span id="cnt-fav-float">(0)</span></button>
+      </div>
       <div id="pick-banner" class="pick-banner" role="status">
         <span>추가할 위치를 지도에서 톡 눌러주세요</span>
         <button id="btn-pick-cancel" type="button">취소</button>
@@ -992,6 +999,8 @@
         // Persist locally & re-render
         localStorage.setItem('gw_favs_v1', JSON.stringify([...state.favs]));
         document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
+        const favFloatCnt = document.getElementById('cnt-fav-float');
+        if (favFloatCnt) favFloatCnt.textContent = `(${state.favs.size})`;
         localStorage.setItem('gw_checked_v1', JSON.stringify([...state.checked]));
         const n = state.checked.size;
         document.getElementById('cnt-checked').textContent = `(${n})`;
@@ -1087,6 +1096,8 @@
     function saveFavs() {
       localStorage.setItem('gw_favs_v1', JSON.stringify([...state.favs]));
       document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
+      const favFloatCnt = document.getElementById('cnt-fav-float');
+      if (favFloatCnt) favFloatCnt.textContent = `(${state.favs.size})`;
       persistState();
     }
 
@@ -1341,6 +1352,8 @@
         btn.classList.toggle('off', !on);
       });
       document.getElementById('btn-fav-only').classList.toggle('on', state.favOnly);
+      const favFloatBtn = document.getElementById('fab-fav-only');
+      if (favFloatBtn) favFloatBtn.classList.toggle('on', state.favOnly);
       const lblBtn = document.getElementById('btn-label-toggle');
       if (state.labelMode === 'all') {
         lblBtn.classList.add('active');
@@ -1459,13 +1472,30 @@
       });
     });
 
-    document.getElementById('btn-fav-only').addEventListener('click', (e) => {
+    function toggleFavOnly() {
+      if (!state.favOnly && state.favs.size === 0) {
+        showToast('먼저 장소 상세창에서 ☆(별) 버튼을 눌러 즐겨찾기를 추가해 주세요!', 2600);
+        return;
+      }
       state.favOnly = !state.favOnly;
-      e.currentTarget.classList.toggle('on', state.favOnly);
+      if (state.favOnly) {
+        // Ensure favorited places aren't hidden by region/type/checked filters
+        if (getFiltered().length === 0) {
+          state.activeRegion = 'all';
+          state.checkedOnly = false;
+          ALL_TYPES.forEach(t => state.activeTypes.add(t));
+          renderRegionStrip();
+          saveChecked();
+        }
+      }
+      syncControlUiFromState();
       renderMarkers();
       renderList();
+      if (state.favOnly) fitToPlaces(getFiltered());
       persistState();
-    });
+    }
+    document.getElementById('btn-fav-only').addEventListener('click', toggleFavOnly);
+    document.getElementById('fab-fav-only').addEventListener('click', toggleFavOnly);
 
     document.getElementById('btn-checked-only').addEventListener('click', () => {
       if (!state.checkedOnly && state.checked.size === 0) {
