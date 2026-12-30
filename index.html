@@ -150,6 +150,19 @@
     .chip.checked-filter.on  { background: #0f172a; border-color: #0f172a; color: #fff; }
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
+    .chip.share              { background: #eff6ff; border-color: var(--blue); color: #1d4ed8; }
+    .gw-toast {
+      position: fixed; left: 50%; bottom: calc(82px + env(safe-area-inset-bottom));
+      transform: translateX(-50%) translateY(16px);
+      background: rgba(15, 23, 42, 0.92); color: #fff;
+      font-size: 12.5px; font-weight: 700;
+      padding: 9px 15px; border-radius: 999px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+      z-index: 9999; opacity: 0; pointer-events: none;
+      transition: opacity 0.2s ease, transform 0.2s ease;
+      white-space: nowrap;
+    }
+    .gw-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
     /* Main Content */
     .workspace {
@@ -408,6 +421,7 @@
         <button id="btn-checked-only" class="chip checked-filter" type="button">☑ 체크만 <span id="cnt-checked">(0)</span></button>
         <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
         <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
+        <button id="btn-share" class="chip share" type="button">공유 링크</button>
       </div>
 
       <!-- Region pills -->
@@ -473,6 +487,7 @@
       </section>
     </main>
   </div>
+  <div id="gw-toast" class="gw-toast" role="status" aria-live="polite"></div>
 
   <script>
     const TYPE_LABEL = { stay: '숙소', attraction: '명소', restaurant: '맛집', cafe: '카페' };
@@ -676,26 +691,114 @@
       });
     }
 
+    const VIEW_STORAGE_KEY = 'gw_view_v1';
+    const ALL_TYPES = ['stay', 'attraction', 'restaurant', 'cafe'];
+    let toastTimer = null;
+    function showToast(msg, ms = 2400) {
+      const el = document.getElementById('gw-toast');
+      if (!el) return;
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), ms);
+    }
+
+    function utf8ToBase64Url(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = '';
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+    function base64UrlToUtf8(b64u) {
+      const pad = b64u.length % 4 ? '='.repeat(4 - (b64u.length % 4)) : '';
+      const b64 = b64u.replace(/-/g, '+').replace(/_/g, '/') + pad;
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    }
+
+    function parseSharedHash() {
+      const h = location.hash || '';
+      if (!h.startsWith('#s=')) return null;
+      try {
+        const obj = JSON.parse(base64UrlToUtf8(h.slice(3)));
+        return obj && obj.v === 1 ? obj : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function loadSavedView() {
+      try {
+        const v = JSON.parse(localStorage.getItem(VIEW_STORAGE_KEY) || 'null');
+        return v && typeof v === 'object' ? v : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    // Apply shared link state first (overrides local cache so companion sees latest edits)
+    const sharedSnap = parseSharedHash();
+    let initialView = loadSavedView();
+    if (sharedSnap) {
+      // Replace custom places with shared custom places
+      for (let i = PLACES.length - 1; i >= 0; i--) {
+        if (PLACES[i].custom) PLACES.splice(i, 1);
+      }
+      if (Array.isArray(sharedSnap.p)) {
+        sharedSnap.p.forEach(arr => {
+          if (!Array.isArray(arr) || arr.length < 8) return;
+          const [id, name, region, type, cat, desc, lat, lng] = arr;
+          if (!id || !name || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) return;
+          PLACES.push({ id, name, region: region || '강릉', type: ALL_TYPES.includes(type) ? type : 'attraction', cat: cat || '직접 추가', desc: desc || '', lat: Number(lat), lng: Number(lng), custom: true });
+        });
+      }
+      saveCustomPlaces();
+      if (Array.isArray(sharedSnap.f)) localStorage.setItem('gw_favs_v1', JSON.stringify(sharedSnap.f));
+      if (Array.isArray(sharedSnap.k)) localStorage.setItem('gw_checked_v1', JSON.stringify(sharedSnap.k));
+      initialView = {
+        activeTypes: Array.isArray(sharedSnap.t) && sharedSnap.t.length ? sharedSnap.t.filter(t => ALL_TYPES.includes(t)) : ALL_TYPES,
+        activeRegion: REGIONS.some(r => r.id === sharedSnap.r) ? sharedSnap.r : 'all',
+        favOnly: Boolean(sharedSnap.fo),
+        checkedOnly: Boolean(sharedSnap.co),
+        labelMode: ['auto', 'all', 'off'].includes(sharedSnap.l) ? sharedSnap.l : 'auto',
+        tileStyle: ['osm', 'sat'].includes(sharedSnap.m) ? sharedSnap.m : 'osm',
+        center: Array.isArray(sharedSnap.c) && sharedSnap.c.length === 2 && Number.isFinite(Number(sharedSnap.c[0])) && Number.isFinite(Number(sharedSnap.c[1])) ? [Number(sharedSnap.c[0]), Number(sharedSnap.c[1])] : null,
+        zoom: Number.isFinite(Number(sharedSnap.z)) ? Number(sharedSnap.z) : null
+      };
+      localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(initialView));
+    }
+
     // State
+    const restoredTypes = initialView && Array.isArray(initialView.activeTypes) && initialView.activeTypes.length
+      ? initialView.activeTypes.filter(t => ALL_TYPES.includes(t))
+      : ALL_TYPES;
+    const restoredChecked = new Set(JSON.parse(localStorage.getItem('gw_checked_v1') || '[]'));
     const state = {
-      activeTypes: new Set(['stay', 'attraction', 'restaurant', 'cafe']),
-      activeRegion: 'all',
-      favOnly: false,
-      checkedOnly: false,
+      activeTypes: new Set(restoredTypes.length ? restoredTypes : ALL_TYPES),
+      activeRegion: initialView && REGIONS.some(r => r.id === initialView.activeRegion) ? initialView.activeRegion : 'all',
+      favOnly: Boolean(initialView && initialView.favOnly),
+      checkedOnly: Boolean(initialView && initialView.checkedOnly && restoredChecked.size > 0),
       showLabels: true,
-      labelMode: 'auto', // 'auto' | 'all' | 'off'
+      labelMode: initialView && ['auto', 'all', 'off'].includes(initialView.labelMode) ? initialView.labelMode : 'auto',
       search: '',
       selectedId: null,
-      tileStyle: 'osm',
+      tileStyle: initialView && ['osm', 'sat'].includes(initialView.tileStyle) ? initialView.tileStyle : 'osm',
       favs: new Set(JSON.parse(localStorage.getItem('gw_favs_v1') || '[]')),
-      checked: new Set(JSON.parse(localStorage.getItem('gw_checked_v1') || '[]'))
+      checked: restoredChecked
     };
 
-    // Init Map
+    // Init Map (restore last saved view if available)
     const map = L.map('map', {
       zoomControl: true,
       tap: true
-    }).fitBounds([[37.06, 127.62], [38.62, 129.36]]);
+    });
+    if (initialView && Array.isArray(initialView.center) && Number.isFinite(initialView.center[0]) && Number.isFinite(initialView.center[1]) && Number.isFinite(initialView.zoom)) {
+      map.setView(initialView.center, initialView.zoom, { animate: false });
+    } else {
+      map.fitBounds([[37.06, 127.62], [38.62, 129.36]]);
+    }
     map.zoomControl.setPosition('topright');
 
     const osmTiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -706,7 +809,53 @@
       attribution: '&copy; Esri',
       maxZoom: 19
     });
-    osmTiles.addTo(map);
+    if (state.tileStyle === 'sat') satTiles.addTo(map);
+    else osmTiles.addTo(map);
+
+    let persistTimer = null;
+    function buildSharePayload() {
+      const c = map.getCenter();
+      return {
+        v: 1,
+        r: state.activeRegion,
+        t: [...state.activeTypes],
+        fo: state.favOnly ? 1 : 0,
+        co: state.checkedOnly ? 1 : 0,
+        l: state.labelMode,
+        m: state.tileStyle,
+        z: map.getZoom(),
+        c: [Number(c.lat.toFixed(4)), Number(c.lng.toFixed(4))],
+        f: [...state.favs],
+        k: [...state.checked],
+        p: PLACES.filter(x => x.custom).map(x => [x.id, x.name, x.region, x.type, x.cat, x.desc, Number(x.lat.toFixed(5)), Number(x.lng.toFixed(5))])
+      };
+    }
+
+    function persistState(immediate = false) {
+      const run = () => {
+        const c = map.getCenter();
+        const view = {
+          activeTypes: [...state.activeTypes],
+          activeRegion: state.activeRegion,
+          favOnly: state.favOnly,
+          checkedOnly: state.checkedOnly,
+          labelMode: state.labelMode,
+          tileStyle: state.tileStyle,
+          center: [Number(c.lat.toFixed(5)), Number(c.lng.toFixed(5))],
+          zoom: map.getZoom()
+        };
+        localStorage.setItem(VIEW_STORAGE_KEY, JSON.stringify(view));
+        try {
+          const encoded = utf8ToBase64Url(JSON.stringify(buildSharePayload()));
+          if (location.hash !== '#s=' + encoded) {
+            history.replaceState(null, '', '#s=' + encoded);
+          }
+        } catch (e) {}
+      };
+      clearTimeout(persistTimer);
+      if (immediate) run();
+      else persistTimer = setTimeout(run, 220);
+    }
 
     const markersLayer = L.layerGroup().addTo(map);
     const markerMap = new Map();
@@ -718,6 +867,7 @@
     function saveFavs() {
       localStorage.setItem('gw_favs_v1', JSON.stringify([...state.favs]));
       document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
+      persistState();
     }
 
     function saveChecked() {
@@ -731,6 +881,7 @@
       }
       const chip = document.getElementById('btn-checked-only');
       if (chip) chip.classList.toggle('on', state.checkedOnly);
+      persistState();
     }
 
     function getFiltered(ignoreCheckedOnly = false) {
@@ -958,17 +1109,44 @@
           else map.setView(reg.center, reg.zoom, { animate: true });
           renderMarkers();
           renderList();
+          persistState();
         });
       });
     }
 
-    // Boot counts
+    function syncControlUiFromState() {
+      document.querySelectorAll('.chip[data-type]').forEach(btn => {
+        const on = state.activeTypes.has(btn.dataset.type);
+        btn.classList.toggle('on', on);
+        btn.classList.toggle('off', !on);
+      });
+      document.getElementById('btn-fav-only').classList.toggle('on', state.favOnly);
+      const lblBtn = document.getElementById('btn-label-toggle');
+      if (state.labelMode === 'all') {
+        lblBtn.classList.add('active');
+        lblBtn.textContent = '이름표 전체';
+      } else if (state.labelMode === 'off') {
+        lblBtn.classList.remove('active');
+        lblBtn.textContent = '이름표 OFF';
+      } else {
+        lblBtn.classList.add('active');
+        lblBtn.textContent = '이름표 자동';
+      }
+      document.getElementById('btn-tile-toggle').textContent = state.tileStyle === 'sat' ? '지도: 위성' : '지도: 일반';
+    }
+
+    // Boot counts & restore last saved UI state
     updateCounts();
+    syncControlUiFromState();
     saveFavs();
     saveChecked();
     renderRegionStrip();
     renderMarkers();
     renderList();
+    persistState(true);
+    if (sharedSnap) {
+      showToast('공유받은 최종 상태(체크·추가장소·화면)를 불러왔습니다!', 3000);
+    }
 
     function fitToPlaces(list) {
       if (!list.length) return;
@@ -996,6 +1174,7 @@
       saveFavs();
       saveChecked();
       updateCounts();
+      persistState(true);
       closeSheet();
     });
     document.getElementById('ds-fav').addEventListener('click', () => {
@@ -1026,6 +1205,7 @@
         }
         renderMarkers();
         renderList();
+        persistState();
       });
     });
 
@@ -1034,6 +1214,7 @@
       e.currentTarget.classList.toggle('on', state.favOnly);
       renderMarkers();
       renderList();
+      persistState();
     });
 
     document.getElementById('btn-checked-only').addEventListener('click', () => {
@@ -1080,6 +1261,7 @@
 
     map.on('zoomend moveend', () => {
       if (state.labelMode === 'auto') renderMarkers();
+      persistState();
     });
 
     document.getElementById('btn-label-toggle').addEventListener('click', (e) => {
@@ -1097,6 +1279,7 @@
         e.currentTarget.textContent = '이름표 자동';
       }
       renderMarkers();
+      persistState();
     });
 
     document.getElementById('btn-tile-toggle').addEventListener('click', (e) => {
@@ -1111,6 +1294,20 @@
         state.tileStyle = 'osm';
         e.currentTarget.textContent = '지도: 일반';
       }
+      persistState();
+    });
+
+    document.getElementById('btn-share').addEventListener('click', async () => {
+      persistState(true);
+      const url = location.href;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(url);
+          showToast('최종 상태 공유 링크를 복사했습니다! 카톡 등에 붙여넣으세요.');
+          return;
+        }
+      } catch (e) {}
+      window.prompt('아래 공유 링크를 복사해서 같이 가는 분께 보내주세요:', url);
     });
 
     function detectRegion(lat, lng, addrText) {
