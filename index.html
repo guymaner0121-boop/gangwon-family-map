@@ -91,6 +91,7 @@
     .chip.type-cafe.on       { background: #ecfdf5; border-color: var(--green); color: #047857; }
     .chip.type-stay.on       { background: #f5f3ff; border-color: var(--purple); color: #6d28d9; }
     .chip.fav.on             { background: #fefce8; border-color: #eab308; color: #a16207; }
+    .chip.checked-filter.on  { background: #0f172a; border-color: #0f172a; color: #fff; }
     .chip.off                { opacity: 0.45; }
     .chip.region.on          { background: #0f172a; border-color: #0f172a; color: #fff; }
 
@@ -180,8 +181,27 @@
     .list-panel.open { transform: translateY(0); }
     .list-header {
       padding: 10px 14px; background: #fff; border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
       font-size: 13px; font-weight: 700;
+    }
+    .list-tools {
+      padding: 7px 12px; background: #f8fafc; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    }
+    .list-tools::-webkit-scrollbar { display: none; }
+    .lt-group { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .lt-btn {
+      border: 1px solid var(--border); background: #fff; color: #334155;
+      border-radius: 8px; padding: 5px 9px; font-size: 11.5px; font-weight: 700;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .lt-btn:hover { background: #f1f5f9; }
+    .lt-btn.primary {
+      background: #0f172a; color: #fff; border-color: #0f172a;
+    }
+    .lt-btn.primary.active {
+      background: var(--blue); border-color: var(--blue);
     }
     .list-scroll {
       flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch;
@@ -190,10 +210,25 @@
     }
     .place-card {
       background: #fff; border: 1px solid var(--border); border-radius: 12px;
-      padding: 11px 12px; display: flex; flex-direction: column; gap: 5px;
-      cursor: pointer;
+      padding: 10px 12px 10px 6px; display: flex; flex-direction: row; align-items: flex-start; gap: 4px;
+      cursor: pointer; transition: border-color 0.12s, background 0.12s;
+    }
+    .place-card.checked {
+      border-color: #60a5fa; background: #f8fbff;
     }
     .place-card.selected { border-color: #0f172a; box-shadow: 0 0 0 1px #0f172a; }
+    .pc-check-wrap {
+      width: 38px; min-height: 38px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer;
+    }
+    .pc-check {
+      width: 19px; height: 19px; margin: 0;
+      accent-color: #0f172a; cursor: pointer;
+    }
+    .pc-body {
+      flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px;
+    }
     .pc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     .pc-title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; min-width: 0; }
     .badge {
@@ -312,6 +347,7 @@
         <button class="chip type-attraction on" data-type="attraction" type="button"><span class="dot" style="background:var(--blue)"></span>명소 <span id="cnt-attraction"></span></button>
         <button class="chip type-restaurant on" data-type="restaurant" type="button"><span class="dot" style="background:var(--orange)"></span>맛집 <span id="cnt-restaurant"></span></button>
         <button class="chip type-cafe on"       data-type="cafe"       type="button"><span class="dot" style="background:var(--green)"></span>카페 <span id="cnt-cafe"></span></button>
+        <button id="btn-checked-only" class="chip checked-filter" type="button">☑ 체크만 <span id="cnt-checked">(0)</span></button>
         <button id="btn-fav-only" class="chip fav" type="button">★ 찜 <span id="cnt-fav">(0)</span></button>
         <button id="btn-tile-toggle" class="chip" type="button">지도: 일반</button>
       </div>
@@ -328,6 +364,13 @@
         <div class="list-header">
           <span id="list-title">전체 장소 목록</span>
           <button id="btn-list-close" class="icon-btn" type="button" style="display:none;">지도 보기</button>
+        </div>
+        <div class="list-tools">
+          <div class="lt-group">
+            <button id="btn-check-all" class="lt-btn" type="button">전체 체크</button>
+            <button id="btn-uncheck-all" class="lt-btn" type="button">해제</button>
+          </div>
+          <button id="btn-show-checked-map" class="lt-btn primary" type="button">체크만 지도 보기 (0곳)</button>
         </div>
         <div id="list-scroll" class="list-scroll"></div>
       </aside>
@@ -554,12 +597,14 @@
       activeTypes: new Set(['stay', 'attraction', 'restaurant', 'cafe']),
       activeRegion: 'all',
       favOnly: false,
+      checkedOnly: false,
       showLabels: true,
       labelMode: 'auto', // 'auto' | 'all' | 'off'
       search: '',
       selectedId: null,
       tileStyle: 'osm',
-      favs: new Set(JSON.parse(localStorage.getItem('gw_favs_v1') || '[]'))
+      favs: new Set(JSON.parse(localStorage.getItem('gw_favs_v1') || '[]')),
+      checked: new Set(JSON.parse(localStorage.getItem('gw_checked_v1') || '[]'))
     };
 
     // Init Map
@@ -591,12 +636,26 @@
       document.getElementById('cnt-fav').textContent = `(${state.favs.size})`;
     }
 
-    function getFiltered() {
+    function saveChecked() {
+      localStorage.setItem('gw_checked_v1', JSON.stringify([...state.checked]));
+      const n = state.checked.size;
+      document.getElementById('cnt-checked').textContent = `(${n})`;
+      const showBtn = document.getElementById('btn-show-checked-map');
+      if (showBtn) {
+        showBtn.textContent = state.checkedOnly ? `전체 지도 보기 (체크 ${n}곳)` : `체크만 지도 보기 (${n}곳)`;
+        showBtn.classList.toggle('active', state.checkedOnly);
+      }
+      const chip = document.getElementById('btn-checked-only');
+      if (chip) chip.classList.toggle('on', state.checkedOnly);
+    }
+
+    function getFiltered(ignoreCheckedOnly = false) {
       const q = state.search.trim().toLowerCase();
       return PLACES.filter(p => {
         if (!state.activeTypes.has(p.type)) return false;
         if (state.activeRegion !== 'all' && p.region !== state.activeRegion) return false;
         if (state.favOnly && !state.favs.has(p.id)) return false;
+        if (!ignoreCheckedOnly && state.checkedOnly && !state.checked.has(p.id)) return false;
         if (q) {
           const hay = `${p.name} ${p.region} ${p.cat} ${p.desc}`.toLowerCase();
           const qCompact = q.replace(/\s+/g, '');
@@ -655,8 +714,10 @@
       markerMap.clear();
       const list = getFiltered();
       document.getElementById('visible-count').textContent = `${list.length}곳`;
+      const listForTitle = getFiltered(true);
       document.getElementById('list-title').textContent =
-        (state.activeRegion === 'all' ? '전체' : state.activeRegion) + ` 장소 목록 (${list.length}곳)`;
+        (state.activeRegion === 'all' ? '전체' : state.activeRegion) +
+        (state.checkedOnly ? ` 목록 (${listForTitle.length}곳 · 지도 ${list.length}곳)` : ` 장소 목록 (${list.length}곳)`);
 
       const visibleLbls = computeVisibleLabelIds(list);
       // Put selected marker last so it stays on top
@@ -675,7 +736,7 @@
     }
 
     function renderList() {
-      const list = getFiltered();
+      const list = getFiltered(true);
       const box = document.getElementById('list-scroll');
       if (!list.length) {
         box.innerHTML = `<div style="text-align:center;color:var(--muted);padding:36px 12px;font-size:13px;">조건에 맞는 장소가 없습니다.</div>`;
@@ -683,23 +744,45 @@
       }
       box.innerHTML = list.map(p => {
         const isSel = p.id === state.selectedId;
+        const isChecked = state.checked.has(p.id);
         const fav = state.favs.has(p.id) ? '★ ' : '';
         return `
-          <div class="place-card ${isSel ? 'selected' : ''}" data-id="${p.id}">
-            <div class="pc-top">
-              <div class="pc-title">
-                <span class="badge ${p.type}">${TYPE_LABEL[p.type]}</span>
-                <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fav}${escapeHtml(p.name)}</span>
+          <div class="place-card ${isSel ? 'selected' : ''} ${isChecked ? 'checked' : ''}" data-id="${p.id}">
+            <label class="pc-check-wrap" title="지도에 표시할 장소 체크">
+              <input type="checkbox" class="pc-check" data-id="${p.id}" ${isChecked ? 'checked' : ''} aria-label="${escapeHtml(p.name)} 지도에 표시 체크" />
+            </label>
+            <div class="pc-body">
+              <div class="pc-top">
+                <div class="pc-title">
+                  <span class="badge ${p.type}">${TYPE_LABEL[p.type]}</span>
+                  <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${fav}${escapeHtml(p.name)}</span>
+                </div>
+                <span style="font-size:11.5px;color:var(--muted);flex-shrink:0;">${p.region}</span>
               </div>
-              <span style="font-size:11.5px;color:var(--muted);flex-shrink:0;">${p.region}</span>
+              <div class="pc-cat">${escapeHtml(p.cat)}</div>
+              <div class="pc-desc">${escapeHtml(p.desc)}</div>
             </div>
-            <div class="pc-cat">${escapeHtml(p.cat)}</div>
-            <div class="pc-desc">${escapeHtml(p.desc)}</div>
           </div>
         `;
       }).join('');
+      box.querySelectorAll('.pc-check-wrap').forEach(lbl => {
+        lbl.addEventListener('click', (e) => e.stopPropagation());
+      });
+      box.querySelectorAll('.pc-check').forEach(chk => {
+        chk.addEventListener('change', (e) => {
+          e.stopPropagation();
+          const id = chk.dataset.id;
+          if (chk.checked) state.checked.add(id);
+          else state.checked.delete(id);
+          saveChecked();
+          renderMarkers();
+          const card = chk.closest('.place-card');
+          if (card) card.classList.toggle('checked', chk.checked);
+        });
+      });
       box.querySelectorAll('.place-card').forEach(el => {
-        el.addEventListener('click', () => {
+        el.addEventListener('click', (e) => {
+          if (e.target.closest('.pc-check-wrap')) return;
           const p = PLACES.find(x => x.id === el.dataset.id);
           if (!p) return;
           document.getElementById('list-panel').classList.remove('open');
@@ -797,9 +880,19 @@
       document.getElementById('cnt-' + t).textContent = `(${PLACES.filter(p => p.type === t).length})`;
     });
     saveFavs();
+    saveChecked();
     renderRegionStrip();
     renderMarkers();
     renderList();
+
+    function fitToPlaces(list) {
+      if (!list.length) return;
+      if (list.length === 1) {
+        map.setView([list[0].lat, list[0].lng], 14, { animate: true });
+      } else {
+        map.fitBounds(L.latLngBounds(list.map(p => [p.lat, p.lng])), { padding: [48, 48] });
+      }
+    }
 
     // Events
     map.on('click', () => closeSheet());
@@ -840,6 +933,48 @@
       e.currentTarget.classList.toggle('on', state.favOnly);
       renderMarkers();
       renderList();
+    });
+
+    document.getElementById('btn-checked-only').addEventListener('click', () => {
+      if (!state.checkedOnly && state.checked.size === 0) {
+        alert('먼저 목록에서 원하는 장소를 체크해 주세요.');
+        return;
+      }
+      state.checkedOnly = !state.checkedOnly;
+      saveChecked();
+      renderMarkers();
+      renderList();
+      if (state.checkedOnly) fitToPlaces(getFiltered());
+    });
+
+    document.getElementById('btn-check-all').addEventListener('click', () => {
+      getFiltered(true).forEach(p => state.checked.add(p.id));
+      saveChecked();
+      renderMarkers();
+      renderList();
+    });
+
+    document.getElementById('btn-uncheck-all').addEventListener('click', () => {
+      getFiltered(true).forEach(p => state.checked.delete(p.id));
+      if (state.checked.size === 0) state.checkedOnly = false;
+      saveChecked();
+      renderMarkers();
+      renderList();
+    });
+
+    document.getElementById('btn-show-checked-map').addEventListener('click', () => {
+      if (!state.checkedOnly && state.checked.size === 0) {
+        alert('먼저 목록에서 원하는 장소를 체크해 주세요.');
+        return;
+      }
+      state.checkedOnly = !state.checkedOnly;
+      saveChecked();
+      renderMarkers();
+      renderList();
+      if (state.checkedOnly) {
+        document.getElementById('list-panel').classList.remove('open');
+        fitToPlaces(getFiltered());
+      }
     });
 
     map.on('zoomend moveend', () => {
