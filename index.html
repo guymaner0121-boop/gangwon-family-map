@@ -78,7 +78,7 @@
     }
     .search-results {
       display: none; flex-direction: column; gap: 6px;
-      max-height: 260px; overflow-y: auto; -webkit-overflow-scrolling: touch;
+      max-height: min(52vh, 360px); overflow-y: auto; -webkit-overflow-scrolling: touch;
       background: #f8fafc; border: 1px solid var(--border); border-radius: 12px;
       padding: 8px;
     }
@@ -440,9 +440,10 @@
       </div>
 
       <div id="search-box" class="search-box">
-        <input id="search-input" type="search" placeholder="상호명 · 도로명주소(예: 태기로 174) · 좌표" enterkeyhint="search" />
-        <button id="btn-search-ext" class="icon-btn search-btn-ext" type="button">지도 검색</button>
-        <button id="btn-search-clear" class="icon-btn" type="button">지우기</button>
+        <input id="search-input" type="search" placeholder="상호명·주소(태기로 174)·좌표 입력" enterkeyhint="search" />
+        <button id="btn-search-ext" class="icon-btn search-btn-ext" type="button">검색</button>
+        <button id="btn-pick-direct" class="icon-btn" type="button" title="지도를 탭해 직접 핀 추가">위치 찍기</button>
+        <button id="btn-search-clear" class="icon-btn" type="button">닫기</button>
       </div>
       <div id="search-results" class="search-results" aria-live="polite"></div>
 
@@ -1661,11 +1662,13 @@
           saveCustomPlaces();
           saveChecked();
           updateCounts();
+          pushCloudState(true);
           closeSearchResults();
           document.getElementById('search-box').classList.remove('open');
           document.getElementById('btn-search-toggle').classList.remove('active');
           document.getElementById('list-panel').classList.remove('open');
           openPlace(newPlace, true);
+          showToast(`"${nameVal}" 장소를 지도에 추가했습니다!`, 2600);
         });
       };
       renderForm();
@@ -1686,6 +1689,49 @@
       return null;
     }
 
+    function buildSearchCandidates(raw) {
+      const seen = new Set();
+      const out = [];
+      const add = (s) => {
+        const t = (s || '').replace(/\s+/g, ' ').trim();
+        if (t && !seen.has(t)) { seen.add(t); out.push(t); }
+      };
+      // Clean postal codes & parentheses often copied from Naver/Kakao
+      const cleaned = raw
+        .replace(/\[\d{5}\]/g, ' ')
+        .replace(/^\d{5}\s+/, '')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      add(cleaned);
+      add(raw);
+      // Nominatim uses "강원특별자치도" instead of "강원" / "강원도"
+      if (/^강원(도)?\s+/.test(cleaned)) {
+        add(cleaned.replace(/^강원(도)?\s+/, '강원특별자치도 '));
+        add(cleaned.replace(/^강원(도)?\s+/, ''));
+      } else if (/^강원특별자치도\s+/.test(cleaned)) {
+        add(cleaned.replace(/^강원특별자치도\s+/, ''));
+      } else {
+        add(`강원특별자치도 ${cleaned}`);
+      }
+      // Extract Korean road name + building number (e.g. "태기로 174", "올림픽로 135")
+      const mRoad = cleaned.match(/([가-힣0-9]+(?:대로|로|길)\s*\d+(?:-\d+)?)/);
+      if (mRoad) {
+        const mCity = cleaned.match(/([가-힣]+(?:시|군))/);
+        if (mCity) add(`${mCity[1]} ${mRoad[1]}`);
+        add(mRoad[1]);
+      }
+      // Extract jibun lot address (e.g. "면온리 1095-1")
+      const mLot = cleaned.match(/([가-힣0-9]+(?:동|리|읍|면)\s*(?:산\s*)?\d+(?:-\d+)?)/);
+      if (mLot) {
+        const mCity = cleaned.match(/([가-힣]+(?:시|군))/);
+        if (mCity) add(`${mCity[1]} ${mLot[1]}`);
+        add(mLot[1]);
+      }
+      return out.slice(0, 6);
+    }
+
     async function fetchNominatim(query) {
       const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&accept-language=ko&countrycodes=kr&limit=8&addressdetails=1&viewbox=127.4,38.7,129.5,37.0&bounded=0&q=${encodeURIComponent(query)}`;
       const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
@@ -1701,9 +1747,9 @@
         box.classList.add('open');
         box.innerHTML = `
           <div class="sr-msg">
-            <b>상호명</b> · <b>도로명 주소</b>(예: 태기로 174) · <b>좌표</b>를 입력한 뒤 <b>지도 검색</b>을 눌러주세요.
+            <b>도로명 주소</b>(예: <code>강원 평창군 봉평면 태기로 174</code>) · <b>좌표</b> · <b>상호명</b>을 입력한 뒤 <b>검색</b>을 눌러주세요.
           </div>
-          <div class="sr-manual-row">
+          <div class="sr-manual-row" style="justify-content:center;">
             <button type="button" class="sr-add-btn" id="sr-pick-empty">📍 지도 탭해서 위치 찍기</button>
           </div>
         `;
@@ -1722,10 +1768,11 @@
       box.innerHTML = `<div class="sr-msg">"${escapeHtml(q)}" 지도에서 검색 중...</div>`;
 
       try {
-        let data = await fetchNominatim(q);
-        // Retry with "강원" prefix if user didn't include a province/city hint
-        if (!data.length && !q.includes('강원')) {
-          data = await fetchNominatim(`강원 ${q}`);
+        let data = [];
+        const candidates = buildSearchCandidates(q);
+        for (const cand of candidates) {
+          data = await fetchNominatim(cand);
+          if (data.length) break;
         }
 
         const qEnc = encodeURIComponent(`강원 ${q}`);
@@ -1842,12 +1889,22 @@
     document.getElementById('btn-search-ext').addEventListener('click', () => {
       searchExternalPlaces(document.getElementById('search-input').value);
     });
+    document.getElementById('btn-pick-direct').addEventListener('click', () => {
+      startPickMode(document.getElementById('search-input').value);
+    });
     document.getElementById('btn-search-clear').addEventListener('click', () => {
-      document.getElementById('search-input').value = '';
-      state.search = '';
-      closeSearchResults();
-      renderMarkers();
-      renderList();
+      const inp = document.getElementById('search-input');
+      if (inp.value) {
+        inp.value = '';
+        state.search = '';
+        closeSearchResults();
+        renderMarkers();
+        renderList();
+      } else {
+        closeSearchResults();
+        document.getElementById('search-box').classList.remove('open');
+        document.getElementById('btn-search-toggle').classList.remove('active');
+      }
     });
 
     document.getElementById('btn-list-toggle').addEventListener('click', () => {
