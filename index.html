@@ -1729,7 +1729,13 @@
         if (mCity) add(`${mCity[1]} ${mLot[1]}`);
         add(mLot[1]);
       }
-      return out.slice(0, 6);
+      // Fallback for 산번지/지번 missing in OSM: strip trailing lot number (e.g. "영월군 남면 광천리 산67-1" -> "영월군 남면 광천리")
+      const noLot = cleaned.replace(/\s*(?:산\s*)?\d+(?:-\d+)?\s*$/, '').trim();
+      if (noLot && noLot !== cleaned) {
+        add(noLot.replace(/^강원(도)?\s+/, '강원특별자치도 '));
+        add(noLot.replace(/^강원(특별자치)?(도)?\s+/, ''));
+      }
+      return out.slice(0, 8);
     }
 
     async function fetchNominatim(query) {
